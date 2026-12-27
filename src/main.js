@@ -1,6 +1,7 @@
 import { Battle } from "./battle.js";
 import { getHero, getMove } from "./heroes.js";
 import { clock, DEFAULT_HERO, GOAL, heroId } from "./rules.js";
+import { prepareHero } from "./avatars/index.js";
 import { ensureViewReady, warmRoster, warmView } from "./view.js";
 import { bindInput, camera, controls, followCrowd } from "./input.js";
 import { enable, play, cue, preloadAudio, unlockAudio } from "./audio.js";
@@ -97,6 +98,8 @@ let selectedHero = DEFAULT_HERO;
 try {
   selectedHero = heroId(localStorage.getItem("joya.hero")) ?? DEFAULT_HERO;
 } catch (e) { console.info("Hero preference unavailable", e.name); }
+// Start before the first paint: the figure is ready by the time the arena is.
+prepareHero(selectedHero);
 
 let b, view, ticket, last, frameId, combat = false, muted = false, announcement, victory, countdown, lesson, best;
 let prevHud = {}, starting = false, startGen = 0;
@@ -108,8 +111,10 @@ try {
 const difference = ms => (ms > 0 ? "＋" : ms < 0 ? "−" : "±") + (Math.abs(ms) / 1000).toFixed(3) + "秒";
 
 let preview, previewFrame, previousTime, rotation = 0, drag;
-function showHero() {
-  if (!view || el.title.hidden) return;
+async function showHero() {
+  const id = selectedHero;
+  await prepareHero(id);
+  if (id !== selectedHero || !view || el.title.hidden) return;
   cancelAnimationFrame(previewFrame);
   preview = new Battle(selectedHero);
   preview.enemies.length = 0;
@@ -559,16 +564,16 @@ function beginBattle() {
   el.field.classList.remove("cleared", "sunrise", "ringing");
   lesson = {};
   try {
-    if (localStorage.getItem("joya.tutorial.v2")) lesson = null;
-    else localStorage.setItem("joya.tutorial.v2", "1");
+    if (localStorage.getItem("joya.tutorial.v3")) lesson = null;
+    else localStorage.setItem("joya.tutorial.v3", "1");
   } catch (e) { console.info("Tutorial state unavailable", e.name); }
   for (const button of document.querySelectorAll(".hint")) button.classList.remove("hint");
   camera.pitch = .51; camera.yaw = camera.manualUntil = 0;
   view.frame(b, 0, camera.yaw, camera.pitch);
   setText(el.ticker, "✦　煩悩　残り 108　✦");
   setText(el.lesson, matchMedia("(pointer:coarse),(max-width:950px)").matches
-    ? "「弱」「強」の組み合わせで技と奥義が変化！"
-    : "左クリック＝弱、右クリック＝強。組み合わせで技と奥義が変化！");
+    ? "攻撃はスティックを倒した方向へ出る！"
+    : "左クリック＝弱、右クリック＝強。攻撃は向いている方向へ出る！");
   hud();
   clearTimeout(announcement);
   setText(el.announce, "");

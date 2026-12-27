@@ -48,6 +48,22 @@ test("free look, Tab, Escape, and refused capture keep clicks and menus separate
   assert.equal(controls().light, false);
   send(arena, "mousedown", { button: 0 });
   assert.equal(controls().light, true);
+
+  // How long the button was down decides, not whether a frame happened to run in between.
+  const clock = performance.now;
+  try {
+    for (const [held, aimed] of [[150, false], [162, true]]) {
+      performance.now = () => 5000;
+      send(window, "keydown", { code: "KeyE" });
+      performance.now = () => 5000 + held;
+      const yaw = camera.yaw;
+      send(window, "keyup", { code: "KeyE" });
+      camera.yaw += 1;
+      const input = controls();
+      assert.equal(input.shot, true);
+      assert.equal(input.shotAim, aimed ? yaw + Math.PI : null, `${held} ms`);
+    }
+  } finally { performance.now = clock; }
   look(false);
   assert.equal(send(window, "keydown", { code: "Tab" }), true);
   lock(arena);

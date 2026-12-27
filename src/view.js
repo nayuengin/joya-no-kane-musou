@@ -1,9 +1,9 @@
 import * as T from "three";
 import {
-  bell, bellGeometry, bellOutlineGeometry, bellPose, bellVeilMaterial, copyHeroPose, fanVeilMaterial,
-  heroGhost, heroRig, lanternGeometry, outlineMaterial, pose,
-  warmHeroGeometryPart1, warmHeroGeometryPart2,
+  bell, bellGeometry, bellOutlineGeometry, bellPose, bellVeilMaterial, fanVeilMaterial, lanternGeometry, outlineMaterial,
 } from "./models.js";
+import { copyHeroPose, heroGhost, heroRig, prepareHero } from "./avatars/index.js";
+import { pose } from "./motion.js";
 import { getHero } from "./heroes.js";
 import { halo, preloadSkies, stage, warmCourtyardTexture, warmMistTexture, warmSunTexture } from "./stage.js";
 import { DEFAULT_HERO, GOAL, LIMIT } from "./rules.js";
@@ -29,6 +29,9 @@ function shareBellGeometry(base) {
 
 const { sin, cos } = Math;
 
+// Standing height and turning radius with the weapon, in metres.
+const PORTRAIT = { kitsune: [1.72, 1.07], oni: [2.16, .7], tengu: [1.77, 1.05], miko: [1.84, .62] };
+
 let sharedView = null;
 let sharedViewCanvas = null;
 let warmError = null;
@@ -45,15 +48,12 @@ export function isViewReady(canvas) {
   return warmDone && sharedView !== null && sharedViewCanvas === canvas;
 }
 
-// Fit one geometry pass between frames while the roster is idle.
-export function warmRoster(ids, active) {
-  const tasks = ids.flatMap(id => [() => warmHeroGeometryPart1(id), () => warmHeroGeometryPart2(id)]);
-  function next() {
-    if (!active() || !tasks.length) return;
-    tasks.shift()();
-    requestAnimationFrame(next);
+// Prepare the idle roster one by one; stop as soon as a battle begins.
+export async function warmRoster(ids, active) {
+  for (const id of ids) {
+    if (!active()) return;
+    await prepareHero(id);
   }
-  requestAnimationFrame(next);
 }
 
 export function createView(canvas, initialHero = DEFAULT_HERO) {
@@ -292,7 +292,7 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
       setHero(b.heroId);
       look.set(b.x, 1.12, b.z);
       hero.root.rotation.y = b.facing;
-      hero.lastMove = hero.blendStart = undefined;
+      hero.lastMove = hero.from = hero.shown = undefined;
       for (const w of words) releaseWordNode(w.node);
       vfx.clear();
       flying.length = words.length = 0;
@@ -362,10 +362,9 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
     }
     if (panel) camera.translateX(panel * Math.min(1.28, Math.max(0, 3.1 - camera.aspect)));
     if (preview) {
-      const height = b.heroId === "oni" ? 1.12 : .97;
-      const width = b.heroId === "kitsune" || b.heroId === "tengu" ? 3.06 : 2.72;
-      camera.position.set(0, height + .26, Math.max(height * 4.32, width / (.63 * camera.aspect)));
-      camera.lookAt(0, height, 0);
+      const [top, radius] = PORTRAIT[b.heroId];
+      camera.position.set(0, top * .49 + .26, Math.max(top * 2.12, radius * 3.8 / camera.aspect));
+      camera.lookAt(0, top * .49, 0);
     }
     camera.updateMatrixWorld();
     environment(dt * (b.slow ? .2 : 1), camera, finale, b.slow, hero.root.position, b.enemies[0]?.drop && b.enemies[0].heavy, lastBell);
@@ -378,8 +377,9 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
     if (reticle) {
       if (reticle.hidden !== !b.aiming) reticle.hidden = !b.aiming;
       if (b.aiming) {
-        const target = b.target ?? { x: b.x + sin(b.aim) * 10, z: b.z + cos(b.aim) * 10 };
-        project.set(target.x, target.heavy ? 1.78 : 1.24, target.z).project(camera);
+        // The mark stays on the straight line; a bell on it only changes the depth and colour.
+        const depth = b.target ? Math.hypot(b.target.x - b.x, b.target.z - b.z) : 10;
+        project.set(b.x + sin(b.aim) * depth, b.target?.heavy ? 1.78 : 1.24, b.z + cos(b.aim) * depth).project(camera);
         const y = (1 - project.y) * 50;
         const obscured = Math.abs(project.x) < .09 && y > 34;
         reticle.style.top = (obscured ? 34 : y) + "%";
@@ -389,9 +389,8 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
     }
     const shadow = 1 - hero.root.position.y * .14;
     imprint(floorShadow, b.x, .018, b.z, 1.85 * shadow, 1.34 * shadow, 1, -Math.PI / 2, 0, 0);
-    for (const { shin } of hero.limbs) {
-      project.set(0, -.446, .04);
-      shin.localToWorld(project);
+    for (const { sole } of hero.limbs) {
+      sole.getWorldPosition(project);
       if (project.y < .13) imprint(floorShadow, project.x, .021, project.z, .52, .72, 1, -Math.PI / 2, b.facing, 0);
     }
 
@@ -619,8 +618,6 @@ export function warmView(canvas, shouldPause, initialHero = DEFAULT_HERO) {
 
   const steps = [
     () => { preloadSkies(); },
-    () => { warmHeroGeometryPart1(warmHeroId); },
-    () => { warmHeroGeometryPart2(warmHeroId); },
     () => { bellGeometry("circle"); bellOutlineGeometry("circle"); },
     () => { bellGeometry("line"); bellOutlineGeometry("line"); },
     () => { bellGeometry("fan"); bellOutlineGeometry("fan"); },
@@ -630,6 +627,7 @@ export function warmView(canvas, shouldPause, initialHero = DEFAULT_HERO) {
     () => { warmMistTexture(); warmSunTexture(); },
     () => { warmEffectTexturesPart1(); },
     () => { warmEffectTexturesPart2(); },
+    () => prepareHero(warmHeroId),
     () => { createView(canvas, warmHeroId); },
     () => {
       if (!sharedView) return;

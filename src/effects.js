@@ -1,7 +1,8 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { bell, bellMetal, inkOutline, paintedMaterial } from "./models.js";
-import { getHero } from "./heroes.js";
+import { LENGTH } from "./motion.js";
+import { CHOP, getHero, WIDE } from "./heroes.js";
 import { GOAL } from "./rules.js";
 import { cue } from "./audio.js";
 
@@ -67,8 +68,10 @@ function moon() {
   });
 }
 
+// The wind turns by twice this while it shows; it starts early and is drawn narrower, so it never leaves the arc that hits.
+const DRIFT = .195;
 function swordWind(name, arc) {
-  const half = name === "three" ? 2.84 : Math.acos(arc) * 1.15, side = name === "two" ? -1 : 1;
+  const half = name === "three" ? 2.84 : Math.acos(arc) - DRIFT, side = name === "two" ? -1 : 1;
   return paint(512, c => {
     // Monochrome-bright base tinted via material.color per hero so all 4 heroes share 3 cached textures.
     for (const [outer, inner, ink] of [[0, .36, "#ffffff3c"], [0, .22, "#ffffff92"],
@@ -181,8 +184,9 @@ export function warmEffectTexturesPart2() {
   const m = cachedFxTextures.maps;
   m.donut = wave("#8a1539", "#ffd08a");
   m.circle = wave("#9d3a25", "#ffd496");
-  m.windone = swordWind("one", -.18);
-  m.windtwo = swordWind("two", -.4);
+  m.windone = swordWind("one", WIDE);
+  m.windtwo = swordWind("two", WIDE);
+  m.windchop = swordWind("chop", CHOP);
   m.windthree = swordWind("three", -1);
   cachedFxTextures.mark = paint(192, c => {
     c.beginPath();
@@ -253,7 +257,7 @@ function swordTrail(scene) {
       const slot = active.length < 10 ? pool[active.length] : active.pop();
       slot.age = m.age;
       slot.base.set(0, .04, .17).applyMatrix4(blade.matrixWorld);
-      slot.tip.set(0, .04, b.heroId === "oni" ? 1.16 : b.heroId === "tengu" ? .73 : 1).applyMatrix4(blade.matrixWorld);
+      slot.tip.set(0, .04, LENGTH[b.heroId][0]).applyMatrix4(blade.matrixWorld);
       active.unshift(slot);
     }
     const steps = (active.length - 1) * subdivisions;
@@ -574,34 +578,42 @@ export function effects(scene, glow, instances, imprint, reduced, floorShadow) {
       }
       case "slash": {
         const { move: m, hits } = event;
-        const vfx = m.vfx || "";
-        if (m.sweep) {
-          const key = vfx === "slash2" ? "windtwo" : (vfx === "slash3" || vfx === "whirl" || vfx === "flurry") ? "windthree" : "windone";
+        // A shot that lands shows its own impact, not the technique that threw it.
+        const vfx = m.isProjectile ? "" : m.vfx || "";
+        const around = m.arc === -1, spinning = vfx === "whirl" || vfx === "flurry";
+        // Directional blows leave their mark in the largest circle that fits the sector they hit.
+        const edge = Math.sqrt(1 - (m.arc ?? WIDE) ** 2), ahead = m.reach / (1 + edge);
+        const { x, z, angle } = m.sweep ?? { x: b.x, z: b.z, angle: b.facing };
+        const at = around ? b : { x: x + sin(angle) * ahead, z: z + cos(angle) * ahead, facing: angle };
+        const size = around ? m.reach : ahead * edge;
+        const sweep = !around || spinning ? m.sweep : null;
+        if (sweep) {
+          const key = around ? "windthree" : m.arc === CHOP ? "windchop" : vfx === "slash2" ? "windtwo" : "windone";
           const high = vfx === "slash2";
-          const wind = ripple(key, m.sweep, m.reach, .13, high ? 1.19 : vfx === "slash1" ? .66 : .44, 0, heroTint);
-          wind.rotation.set(-Math.PI / 2, m.sweep.angle, high ? -.1 : .035, "YZX");
+          const wind = ripple(key, sweep, m.reach, .13, high ? 1.19 : vfx === "slash1" ? .66 : .44, 0, heroTint);
+          wind.rotation.set(-Math.PI / 2, sweep.angle + (around ? 0 : key === "windtwo" ? DRIFT : -DRIFT), high ? -.1 : .035, "YZX");
         }
         if (vfx === "beam") {
           tracks.push({ type: "beam", angle: b.facing, x: b.x, z: b.z, width: m.width, radius: m.reach, t: 0, life: .39, tint: heroTint });
         } else if (vfx === "thrust" || vfx === "pillar") {
           tracks.push({ type: "beam", angle: b.facing, x: b.x, z: b.z, width: m.width || 1.8, radius: m.reach, t: 0, life: .26, tint: heroTint });
-          if (vfx === "pillar") ripple("ward", b, 3.2, .34, .18, 0, heroTint);
+          if (vfx === "pillar") ripple("ward", at, m.width, .34, .18, 0, heroTint);
         } else if (vfx === "slash3" || vfx === "cleave" || vfx === "rise") {
-          ripple("three", b, m.reach, .45, .065, 0, heroTint);
+          ripple("three", at, size, .45, .065, 0, heroTint);
           ripple("cleave", b, 2.05, .24, 1.55, 0, heroTint);
-          scatter(b, 22, "snow");
+          scatter(at, 22, "snow");
         } else if (vfx === "slam" || vfx === "quake") {
-          ripple("three", b, m.reach, .54, .065, 0, heavyTint);
-          ripple("quake", b, m.reach * 1.05, .42, .16, 0, heavyTint);
-          scatter(b, 34, "hit", heavyTint);
+          ripple("three", at, size, .54, .065, 0, heavyTint);
+          ripple("quake", at, size, .42, .16, 0, heavyTint);
+          scatter(at, 34, "hit", heavyTint);
         } else if (vfx === "moon") {
           ripple("skill", b, m.reach, .54, b.y + 1.24, .18, 0xffffff);
-        } else if (vfx === "whirl" || vfx === "flurry") {
-          ripple("whirl", b, m.reach, .36, b.y + 1.05, .12, heroTint);
+        } else if (spinning) {
+          ripple("whirl", at, size, .36, b.y + 1.05, .12, heroTint);
           if (vfx === "flurry") ripple("cleave", b, 2.2, .2, 1.3, 0, heavyTint);
         } else if (vfx === "ward") {
-          ripple("ward", b, m.reach, .52, .14, 0, heroTint);
-          scatter(b, 26, "sakura", 0xff9ad0);
+          ripple("ward", at, size, .52, .14, 0, heroTint);
+          scatter(at, 26, "sakura", 0xff9ad0);
         } else if (vfx === "nova") {
           ripple("three", b, m.reach, .6, .07, 0, heroTint);
           ripple(hero.id === "miko" ? "ward" : hero.id === "oni" ? "quake" : hero.id === "tengu" ? "whirl" : "skill",
@@ -610,7 +622,7 @@ export function effects(scene, glow, instances, imprint, reduced, floorShadow) {
         }
         for (const [i, e] of hits.entries()) {
           if (e.hp <= 0) broken.push({ x: e.x, z: e.z, kind: e.kind, final: e.id === GOAL, t: -.15, scale: e.heavy ? 1.36 : 1 });
-          if (i < 16 || m.sweep) flares.push({ x: e.x, y: e.heavy ? 1.54 : 1, z: e.z, type: m.name, vfx, t: 0, sweep: m.sweep, tint: heroTint });
+          if (i < 16 || sweep) flares.push({ x: e.x, y: e.heavy ? 1.54 : 1, z: e.z, type: m.name, vfx, t: 0, sweep, tint: heroTint });
           scatter(e, e.hp <= 0 ? 6 : 3, hero.id === "miko" ? "sakura" : m.name, e.hp <= 0 ? heavyTint : null);
         }
         break;
@@ -623,7 +635,7 @@ export function effects(scene, glow, instances, imprint, reduced, floorShadow) {
   }
   function frame(b, dt, camera, heroRigObj) {
     const heroDef = getHero(b.heroId);
-    const { sword, blade, blade2 } = heroRigObj;
+    const { blade, blade2 } = heroRigObj;
     const trailWidth = b.heroId === "oni" ? 1.45 : b.heroId === "miko" ? 1.15 : 1.0;
     trail(b, blade, heroDef.trailColors, trailWidth);
     trail2(b, blade2, heroDef.trailColors, .85);
@@ -636,7 +648,7 @@ export function effects(scene, glow, instances, imprint, reduced, floorShadow) {
       w.mesh.visible = true;
       if (w.type.startsWith("wind")) {
         w.mesh.scale.setScalar(w.radius * 2);
-        w.mesh.rotation.y += (w.type === "windtwo" ? -1 : 1) * dt * 3;
+        w.mesh.rotation.y += (w.type === "windtwo" ? -1 : 1) * dt * 2 * DRIFT / w.life;
         w.mesh.material.opacity = 1 - k ** 3;
         continue;
       }
@@ -811,10 +823,10 @@ export function effects(scene, glow, instances, imprint, reduced, floorShadow) {
       }
     }
     if (!b.cleared && (b.boost || b.aiming)) {
-      sword.updateWorldMatrix(true, false);
+      blade.updateWorldMatrix(true, false);
       const auraCol = b.boost ? (b.heroId === "oni" ? 0xff7b28 : b.heroId === "tengu" ? 0x45f8c7 : 0xff799f) : heroDef.flareTint;
       for (let j = 0; j < 6; j++) {
-        swordTip.set(0, .03, .26 + j * .12).applyMatrix4(sword.matrixWorld);
+        swordTip.set(0, .03, .2 + j * .2 * (LENGTH[b.heroId][0] - .2)).applyMatrix4(blade.matrixWorld);
         face(halos, camera, swordTip.x, swordTip.y, swordTip.z, .31, .1, auraCol);
       }
       face(stars, camera, swordTip.x, swordTip.y, swordTip.z, .31, t * 4, b.boost ? 0xaaffd0 : 0xeaffff);

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Battle } from "../src/battle.js";
-import { HERO_IDS, resolveCombo, getHero } from "../src/heroes.js";
+import { CHOP, HERO_IDS, resolveCombo, getHero } from "../src/heroes.js";
 import { LIMIT, verify } from "../src/rules.js";
 
 function advance(battle, seconds, controls = {}) {
@@ -125,7 +125,7 @@ test("aimed ranged shot fires forward along aimed angle rather than snapping to 
   // Enemy is 6m BEHIND the player (+Z when facing -Z / aim=Math.PI).
   b.spawn(0, 6, "circle");
   advance(b, .12, { aiming: true, aim: Math.PI });
-  tap(b, { shot: true, aiming: false, aim: Math.PI }, .15);
+  tap(b, { shot: true, shotAim: Math.PI }, .15);
   assert.equal(b.shots.length, 1);
   assert.ok(b.shots[0].z < 0, `shot must travel forward (-Z), got z=${b.shots[0].z}`);
 });
@@ -172,7 +172,12 @@ test("dodge cancels attacks immediately and preserves combo chain (dodge offset)
 
 test("waves grow, stop spawning at capacity and legal combat stays submittable", () => {
   const b = new Battle();
-  advance(b, 80, { lightHold: true });
+  // Mashing on the spot no longer turns the hero, so this player at least walks toward the bells.
+  while (!b.cleared && b.active < 80) {
+    const e = b.enemies.find(e => !e.drop);
+    b.update(1 / 120, { x: e ? e.x - b.x : 0, z: e ? e.z - b.z : 0, lightHold: true });
+    b.hp = b.maxHp;
+  }
   assert.ok(b.ms >= 15000);
   assert.ok(b.enemies.length <= LIMIT && b.kills.length > 15);
   assert.ok(verify(b.record()));
@@ -190,16 +195,174 @@ test("a short step forward can land the first strike cleanly and pass verify for
   }
 });
 
-test("sword wind keeps the tested arc when the blade turns to a closer bell", () => {
+const ALL_ROUND = ["llh", "lllh"];
+const strikes = hero => Object.entries({ ...getHero(hero).moves, beam: getHero(hero).arts.beam });
+
+test("no attack turns the hero toward a bell, before or after it lands", () => {
+  for (const hero of HERO_IDS) for (const [name] of strikes(hero)) for (const at of [0, .9, Math.PI / 2, -2.4]) {
+    const b = new Battle(hero);
+    b.enemies.length = 0;
+    b.energy = 100;
+    b.facing = at;
+    // Nearer bells stand beside and behind; the one ahead is farther away.
+    for (const [turn, d] of [[Math.PI, 1.6], [Math.PI / 2, 1.8], [-Math.PI / 2, 2], [.35, 3]]) {
+      b.spawn(Math.sin(at + turn) * d, Math.cos(at + turn) * d);
+      b.enemies.at(-1).hp = 9999;
+    }
+    b.next = Infinity;
+    b.attack(name);
+    for (let i = 0; i < 100; i++) {
+      b.update(1 / 120, {});
+      assert.equal(b.facing, at, `${hero} ${name}`);
+    }
+  }
+});
+
+test("bells beside or behind are never struck, except by the two all-round finishers", () => {
+  for (const hero of HERO_IDS) for (const [name, def] of strikes(hero)) for (const turn of [Math.PI / 2, -Math.PI / 2, 2.3, -2.3, Math.PI]) for (const d of [.9, 1.3, 2.2, 3]) {
+    const b = new Battle(hero);
+    b.enemies.length = 0;
+    b.energy = 100;
+    b.facing = .7;
+    b.spawn(Math.sin(.7 + turn) * d, Math.cos(.7 + turn) * d);
+    const e = b.enemies[0];
+    b.next = Infinity;
+    b.attack(name);
+    for (let i = 0; i < 90; i++) {
+      // Hold the bell at the same bearing, so only the shape of the attack decides.
+      Object.assign(e, { x: b.x + Math.sin(.7 + turn) * d, z: b.z + Math.cos(.7 + turn) * d, vx: 0, vz: 0, wait: 9 });
+      b.update(1 / 120, {});
+    }
+    assert.equal(e.hp < e.max, ALL_ROUND.includes(name), `${hero} ${name} at ${turn.toFixed(2)} rad, ${d} m`);
+    assert.equal(def.arc === -1, ALL_ROUND.includes(name), `${hero} ${name}`);
+  }
+});
+
+test("a bell straight ahead is still struck by every attack", () => {
+  for (const hero of HERO_IDS) for (const [name] of strikes(hero)) for (const d of [1.2, 2.4, 3.2]) {
+    const b = new Battle(hero);
+    b.enemies.length = 0;
+    b.energy = 100;
+    b.facing = -1.1;
+    b.spawn(Math.sin(-1.1) * d, Math.cos(-1.1) * d);
+    const e = b.enemies[0];
+    b.next = Infinity;
+    e.wait = 9;
+    b.attack(name);
+    const move = b.move;
+    let stood;
+    for (let i = 0; i < 90 && e.hp === e.max; i++) { stood = { x: b.x, z: b.z, angle: b.facing }; b.update(1 / 120, {}); }
+    assert.ok(e.hp < e.max, `${hero} ${name} at ${d} m`);
+    assert.equal(!!move.sweep, !move.width && !["ult", "shot"].includes(name), `${hero} ${name} keeps its origin`);
+    if (move.sweep) {
+      // The wind is drawn from the spot and direction that were tested, even after the hero moves on.
+      assert.ok(Math.hypot(move.sweep.x - stood.x, move.sweep.z - stood.z) < .3 && move.sweep.angle === stood.angle, `${hero} ${name} wind`);
+      const drawn = { ...move.sweep };
+      advance(b, .1, { x: 1 });
+      assert.deepEqual(move.sweep, drawn);
+    }
+  }
+});
+
+test("shots, their blasts and side pellets stay inside the arc of the attack that threw them", () => {
+  const thrown = HERO_IDS.flatMap(hero => Object.entries(getHero(hero).moves).filter(([name, m]) => name === "shot" || m.fanShots && !m.fanShots.fullRing).map(([name, m]) => [hero, name, m]));
+  assert.equal(thrown.length, 7);
+  for (const [hero, name, m] of thrown) {
+    const limit = m.arc === CHOP ? 60 : 75;
+    for (const degrees of [limit + 4, -limit - 4, 120, 180]) for (const d of [.8, 1.3, 1.9]) {
+      const b = new Battle(hero), turn = degrees * Math.PI / 180;
+      b.enemies.length = 0;
+      b.next = Infinity;
+      b.facing = 0;
+      // The bell in front sets off the blast; the other stands within its radius but outside the arc.
+      b.spawn(0, .9);
+      b.spawn(Math.sin(turn) * d, Math.cos(turn) * d);
+      const [front, other] = b.enemies;
+      front.hp = front.max = other.hp = other.max = 9999;
+      b.attack(name);
+      b.move.step = 0;
+      for (let i = 0; i < 90; i++) {
+        Object.assign(front, { x: b.x, z: b.z + .9, vx: 0, vz: 0, wait: 9 });
+        Object.assign(other, { x: b.x + Math.sin(turn) * d, z: b.z + Math.cos(turn) * d, vx: 0, vz: 0, wait: 9 });
+        b.update(1 / 120, {});
+      }
+      assert.ok(front.hp < front.max, `${hero} ${name} front`);
+      assert.equal(other.hp, other.max, `${hero} ${name} at ${degrees} degrees, ${d} m`);
+    }
+  }
+});
+
+test("a shot reaches a bell overlapping the body, and one straight ahead at the end of its range", () => {
+  for (const hero of HERO_IDS) for (const z of [-.59, getHero(hero).moves.shot.reach - .4]) {
+    const b = new Battle(hero);
+    b.enemies.length = 0;
+    b.next = Infinity;
+    b.facing = 0;
+    b.spawn(0, z);
+    const e = b.enemies[0];
+    e.hp = e.max = 9999;
+    b.attack("shot");
+    for (let i = 0; i < 200; i++) {
+      Object.assign(e, { x: b.x, z: b.z + z, vx: 0, vz: 0, wait: 9 });
+      b.update(1 / 120, {});
+    }
+    assert.ok(e.hp < e.max, `${hero} at ${z} m`);
+  }
+});
+
+test("a strike while aiming goes where the stick points, not where the camera looks", () => {
+  for (const button of ["light", "heavy"]) {
+    const b = new Battle();
+    b.enemies.length = 0;
+    b.next = Infinity;
+    advance(b, .1, { aiming: true, aim: Math.PI });
+    tap(b, { [button]: true, aiming: true, aim: Math.PI, x: 1 }, .02);
+    assert.equal(b.facing, Math.PI / 2, button);
+  }
+});
+
+test("each chained attack follows the stick, and a tapped shot follows the body instead of the camera", () => {
   const b = new Battle();
   b.enemies.length = 0;
-  b.spawn(0, -3.3);
-  b.attack("l1", "L");
-  b.spawn(1, 0);
-  b.strike(b.move);
-  assert.equal(b.events.at(-1).hits.length, 2);
-  assert.deepEqual(b.move.sweep, { x: 0, z: 0, angle: Math.PI });
+  b.next = Infinity;
+  tap(b, { light: true, x: 1 }, .02);
   assert.equal(b.facing, Math.PI / 2);
+  advance(b, .1, { x: -1 });
+  assert.equal(b.facing, Math.PI / 2, "a swing in progress keeps its direction");
+  tap(b, { light: true, x: -1 });
+  advance(b, .16, { x: -1 });
+  assert.equal(b.move.name, "l2");
+  assert.equal(b.facing, -Math.PI / 2);
+  advance(b, .6);
+  tap(b, { shot: true, aim: 0 }, .12);
+  assert.equal(b.shots[0].angle, -Math.PI / 2);
+});
+
+test("aiming follows the camera exactly and only reports the bell on its line", () => {
+  const b = new Battle();
+  b.enemies.length = 0;
+  b.next = Infinity;
+  b.spawn(1.6, -8);
+  b.spawn(.4, -11);
+  advance(b, .1, { aiming: true, aim: Math.PI });
+  assert.equal(b.aim, Math.PI);
+  assert.equal(b.facing, Math.PI);
+  assert.equal(b.target, b.enemies[1]);
+  b.enemies.pop();
+  advance(b, .1, { aiming: true, aim: Math.PI });
+  assert.equal(b.target, null);
+  assert.equal(b.aim, Math.PI);
+});
+
+test("a lunge stops short of a bell in its path but ignores one beside it", () => {
+  for (const [x, stops] of [[0, true], [2, false]]) {
+    const b = duel("circle", -2.6);
+    b.enemies[0].x = x;
+    b.enemies[0].wait = 9;
+    b.attack("h1");
+    advance(b, .16);
+    assert.equal(b.z > -1.3, stops, `z ${b.z}`);
+  }
 });
 
 test("each enemy commits to a visible footprint and can miss without a dash", () => {
@@ -437,51 +600,50 @@ test("reinforcements show their landing position and leave half a second to reac
   assert.ok(!bell.drop && !bell.cast && bell.wait > .4);
 });
 
-test("all 4 heroes clear legally with deep tactical spread and tightly balanced top times", () => {
+test("all 4 heroes clear legally with deep tactical spread and tightly balanced times", () => {
   const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-  const bestTimes = {};
-  for (const hero of HERO_IDS) {
-    const times = {};
-    for (const style of ["stand", "llh", "ult"]) {
+  // One exact run is chaotic, so each hero is judged by the average of players whose heading wavers differently.
+  function average(hero, style, players) {
+    const times = [];
+    for (let n = 0; n < players; n++) {
       const b = new Battle(hero);
       while (!b.cleared && b.active < 60) {
         const e = b.enemies.reduce((a, c) => !a || dist(c, b) < dist(a, b) ? c : a, null);
-        const chase = style !== "stand" && e;
+        const angle = e ? Math.atan2(e.x - b.x, e.z - b.z) + .15 * Math.sin(n * 1.7 + b.active * 9) * Math.sign(n) : 0;
         const canAct = !b.move || (!b.move.cost && b.move.age >= b.move.cancelAt);
         const artCancel = b.move && !b.move.cost && b.move.age >= b.move.windup + .02;
         const route = b.comboTimer > 0 ? b.comboRoute : "";
-        let light = false, heavy = false, lightHold = false;
-        if (style === "stand") {
-          lightHold = true;
-        } else if (style === "ult" && b.energy >= 100 && (route === "LH" || route === "LLLH") && (canAct || artCancel)) {
-          heavy = true;
-        } else if (style === "ult" && b.energy >= 100 && route === "L" && canAct) {
-          heavy = true;
-        } else if (style === "ult" && b.energy >= 100 && route === "" && canAct) {
-          light = true;
-        } else if (canAct) {
-          if (route === "LL") heavy = true;
-          else light = true;
-        }
-        b.update(1 / 120, {
-          x: chase ? e.x - b.x : 0, z: chase ? e.z - b.z : 0,
-          aim: e ? Math.atan2(e.x - b.x, e.z - b.z) : Math.PI,
-          light, heavy, lightHold,
-        });
+        const input = e ? { x: Math.sin(angle), z: Math.cos(angle) } : {};
+        if (style === "light") input.lightHold = true;
+        else if (style === "ult" && b.energy >= 100 && (route === "LH" || route === "LLLH") && (canAct || artCancel)) input.heavy = true;
+        else if (style === "ult" && b.energy >= 100 && (route === "L" || route === "") && canAct) input[route ? "heavy" : "light"] = true;
+        else if (canAct) input[route === "LL" ? "heavy" : "light"] = true;
+        b.update(1 / 120, input);
         b.hp = b.maxHp;
         b.events.length = 0;
       }
       assert.ok(b.cleared && verify(b.record()), `${hero}:${style}`);
-      times[style] = b.active;
+      times.push(b.active);
     }
-    const heroBest = Math.min(times.llh, times.ult);
-    assert.ok(times.stand - heroBest >= 7, `${hero} tactical gap ${(times.stand - heroBest).toFixed(2)}s`);
-    assert.ok(times.ult <= times.llh + .5, `${hero} ult should rival or beat plain combo`);
-    bestTimes[hero] = heroBest;
+    return times.reduce((a, c) => a + c) / players;
   }
-  const vals = Object.values(bestTimes);
-  const spread = Math.max(...vals) - Math.min(...vals);
-  assert.ok(spread <= 1.8, `4-hero balance spread too wide: ${spread.toFixed(2)}s (${JSON.stringify(bestTimes)})`);
+  const best = {};
+  for (const hero of HERO_IDS) {
+    best[hero] = average(hero, "ult", 15);
+    const light = average(hero, "light", 3), combo = average(hero, "llh", 15);
+    assert.ok(best[hero] <= combo + .5, `${hero} ult ${best[hero].toFixed(2)}s should rival or beat plain combo ${combo.toFixed(2)}s`);
+    assert.ok(light - best[hero] >= 7, `${hero} tactical gap ${(light - best[hero]).toFixed(2)}s`);
+  }
+  const spread = Math.max(...Object.values(best)) - Math.min(...Object.values(best));
+  assert.ok(spread <= 1.8, `4-hero balance spread too wide: ${spread.toFixed(2)}s (${JSON.stringify(best)})`);
+});
+
+test("standing still and mashing cannot clear, because nobody turns the hero", () => {
+  for (const id of HERO_IDS) {
+    const b = new Battle(id);
+    while (!b.cleared && b.active < 60) { b.update(1 / 120, { lightHold: true }); b.hp = b.maxHp; b.events.length = 0; }
+    assert.ok(!b.cleared, id);
+  }
 });
 
 test("both elite ranks commit through an ultimate and reward escaping the locked area", () => {
@@ -521,27 +683,32 @@ test("holding light alone no longer clears the 108 bells for any hero", () => {
   }
 });
 
-test("all heroes can survive a full fight using wide finishers and the healing route", () => {
+test("half of the players who never dodge still survive with wide finishers and the healing route", () => {
   for (const id of HERO_IDS) {
-    const b = new Battle(id);
-    const dist = e => Math.hypot(e.x - b.x, e.z - b.z);
-    let heals = 0;
-    while (!b.cleared && b.hp && b.active < 60) {
-      const e = b.enemies.reduce((a, c) => !a || dist(c) < dist(a) ? c : a, null);
-      const input = e ? { x: e.x - b.x, z: e.z - b.z, aim: Math.atan2(e.x - b.x, e.z - b.z) } : {};
-      const route = b.comboTimer ? b.comboRoute : "";
-      const ready = !b.move || (!b.move.cost && b.move.age >= b.move.cancelAt);
-      if (b.energy >= 60 && route === "HH" && (ready || b.move.age >= b.move.windup + .02)) {
-        input.light = true;
-      } else if (ready) {
-        input.heavy = route === "LL" || (b.energy >= 60 && (!route || route === "H"));
-        input.light = !input.heavy;
+    let survived = 0;
+    for (let n = 0; n < 12; n++) {
+      let heals = 0;
+      const b = new Battle(id);
+      const dist = e => Math.hypot(e.x - b.x, e.z - b.z);
+      while (!b.cleared && b.hp && b.active < 60) {
+        const e = b.enemies.reduce((a, c) => !a || dist(c) < dist(a) ? c : a, null);
+        const angle = e ? Math.atan2(e.x - b.x, e.z - b.z) + .12 * Math.sin(n * 1.7 + b.active * 9) : 0;
+        const input = e ? { x: Math.sin(angle), z: Math.cos(angle) } : {};
+        const route = b.comboTimer ? b.comboRoute : "";
+        const ready = !b.move || (!b.move.cost && b.move.age >= b.move.cancelAt);
+        if (b.energy >= 60 && route === "HH" && (ready || b.move.age >= b.move.windup + .02)) {
+          input.light = true;
+        } else if (ready) {
+          input.heavy = route === "LL" || (b.energy >= 60 && (!route || route === "H"));
+          input.light = !input.heavy;
+        }
+        b.update(1 / 120, input);
+        if (b.events.some(event => event.type === "heal")) heals++;
+        b.events.length = 0;
       }
-      b.update(1 / 120, input);
-      if (b.events.some(event => event.type === "heal")) heals++;
-      b.events.length = 0;
+      if (b.cleared && heals && verify(b.record())) survived++;
     }
-    assert.ok(b.hp && heals && b.cleared && verify(b.record()), id);
+    assert.ok(survived >= 6, `${id} survived ${survived}/12 with at least one heal`);
   }
 });
 

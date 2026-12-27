@@ -1,5 +1,5 @@
 import { arrivals, DEFAULT_HERO, DUEL_DELAY, GOAL, heroId, REFILL, summarize, wave } from "./rules.js";
-import { getHero, getMove, HEROES, nextComboHints, resolveCombo } from "./heroes.js";
+import { getHero, getMove, HEROES, nextComboHints, resolveCombo, WIDE } from "./heroes.js";
 
 export const arts = HEROES[DEFAULT_HERO].arts;
 
@@ -13,6 +13,18 @@ const patterns = {
 const order = ["circle", "fan", "circle", "line", "circle", "donut", "circle", "fan"];
 const bossAttacks = ["fan", "circle", "donut"], eliteAttacks = ["donut", "circle"];
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const shotRadius = e => e.heavy ? 1.04 : .77;
+
+// Where a bell stands, seen from a spot looking along `angle`.
+function bearing({ x, z, angle }, e) {
+  const dx = e.x - x, dz = e.z - z, s = Math.sin(angle), c = Math.cos(angle);
+  return { ahead: dx * s + dz * c, aside: Math.abs(dx * c - dz * s), far: Math.hypot(dx, dz) };
+}
+// A bell overlapping the body has no meaningful direction.
+function before(from, e, arc = WIDE) {
+  const { ahead, far } = bearing(from, e);
+  return far <= .6 || ahead >= arc * far;
+}
 
 function inside(cast, p) {
   const x = p.x - cast.x, z = p.z - cast.z;
@@ -57,6 +69,7 @@ export class Battle {
     }
   }
 
+  get stance() { return { x: this.x, z: this.z, angle: this.facing }; }
   get cleared() { return this.kills.length === GOAL; }
   record() { return { ms: this.ms, kills: this.kills, hero: this.heroId }; }
   hints() { return nextComboHints(this.hero, this.comboTimer > 0 ? this.comboRoute : "", this.energy); }
@@ -101,63 +114,29 @@ export class Battle {
     }
   }
 
+  // The aim never bends toward a bell; `target` only tells the reticle what the straight line meets first.
   aimAt(angle) {
     this.aim = angle;
     this.target = null;
-    const shotReach = this.hero.moves.shot.reach;
-    let best = .93;
+    let nearest = this.hero.moves.shot.reach;
     for (const e of this.enemies) {
-      if (e.drop) continue;
-      const direction = Math.atan2(e.x - this.x, e.z - this.z);
-      const alignment = Math.cos(direction - angle) - distance(e, this) * .001;
-      if (alignment > best && distance(e, this) <= shotReach) {
-        best = alignment;
-        this.aim = direction;
+      const { ahead, aside } = bearing({ x: this.x, z: this.z, angle }, e);
+      if (!e.drop && ahead > 0 && ahead < nearest && aside < shotRadius(e)) {
+        nearest = ahead;
         this.target = e;
       }
     }
   }
 
-  findTargetFor(move) {
-    const searchReach = Math.max((move.reach || 4) + 1.4, (move.lunge || 0) + 2.8);
-    let closest = searchReach;
-    let found = null;
-    for (const e of this.enemies) {
-      if (e.drop) continue;
-      const d = distance(this, e);
-      if (d < closest) {
-        closest = d;
-        found = e;
-      }
-    }
-    return { enemy: found, dist: closest };
-  }
-
-  attack(name, nextRoute = null, aimOverride = null) {
+  // Every attack leaves along the current facing. Only the length of the step depends on what stands ahead.
+  attack(name, nextRoute = null) {
     const def = getMove(this.hero, name);
     if (!def) return;
-    let step = 0;
-    if (name === "shot") {
-      // Always fire along the committed aim direction (never snap behind the player).
-      this.facing = aimOverride ?? this.aim;
-    } else if (name === "beam") {
-      if (aimOverride !== null) this.facing = aimOverride;
-      else if (this.aiming || this.target) this.facing = this.aim;
-      else {
-        const { enemy } = this.findTargetFor({ reach: def.reach });
-        this.facing = enemy ? Math.atan2(enemy.x - this.x, enemy.z - this.z) : this.aim;
-      }
-      if (def.lunge) step = def.lunge;
-    } else if (!def.cost) {
-      const { enemy, dist } = this.findTargetFor(def);
-      if (enemy) this.facing = Math.atan2(enemy.x - this.x, enemy.z - this.z);
-      if (def.lunge < 0) {
-        step = def.lunge; // Backward evasive step (e.g. Miko L-H).
-      } else if (def.lunge > 0) {
-        step = enemy ? Math.min(def.lunge, Math.max(.4, dist - 1.55)) : def.lunge * .72;
-      } else if (enemy && dist <= 4.6) {
-        step = Math.max(0, dist - 1.72);
-      }
+    let step = def.lunge ?? (def.cost || name === "shot" ? 0 : .95 + .65 * this.running);
+    const from = this.stance;
+    if (step > 0 && !def.cost) for (const e of this.enemies) {
+      const { ahead, aside } = bearing(from, e);
+      if (!e.drop && ahead > 0 && aside < .8) step = Math.min(step, Math.max(0, ahead - 1.55));
     }
     const move = {
       name,
@@ -221,8 +200,10 @@ export class Battle {
         : (i - (count - 1) / 2) * spread;
       const angle = originAngle + offset;
       this.shots.push({
-        x: this.x - .32 * Math.cos(angle),
-        z: this.z + .32 * Math.sin(angle),
+        x: this.x,
+        z: this.z,
+        from: spec.fullRing ? null : { x: this.x, z: this.z, angle: originAngle },
+        arc: move.arc,
         angle,
         left: reach,
         speed,
@@ -308,35 +289,33 @@ export class Battle {
       this.spawnProjectiles(this.facing, m.fanShots, m);
       this.events.push({ type: "shot", heroId: this.heroId });
     }
-    // Preserve tested sweep frame for sword wind VFX before turning to the closest hit.
-    if (!m.width && (m.vfx === "slash1" || m.vfx === "slash2" || m.vfx === "slash3" || m.vfx === "whirl" || m.vfx === "flurry")) {
-      m.sweep = { x: this.x, z: this.z, angle: this.facing };
-    }
+    const from = this.stance;
+    if (!m.width) m.sweep = from;
     const hits = this.enemies.filter(e => {
-      if (e.drop) return false;
-      if (m.width) return inside({ x: this.x, z: this.z, angle: this.facing, radius: m.reach, width: m.width }, e);
-      const dx = e.x - this.x, dz = e.z - this.z, d = distance(this, e);
-      return d <= m.reach + (e.heavy ? .6 : 0) &&
-        (m.arc === -1 || d <= 1.35 || dx * Math.sin(this.facing) + dz * Math.cos(this.facing) >= m.arc * d);
+      if (e.drop || (m.arc !== -1 && !before(from, e, m.arc))) return false;
+      const { ahead, aside, far } = bearing(from, e);
+      return m.width ? ahead <= m.reach && aside <= m.width : far <= m.reach + (e.heavy ? .6 : 0);
     });
-    if (hits.length && !m.width) {
-      const target = hits.reduce((a, b) => distance(a, this) < distance(b, this) ? a : b);
-      this.facing = Math.atan2(target.x - this.x, target.z - this.z);
-      m.contact = distance(target, this);
-    }
+    // For the blade's stretch only.
+    if (hits.length && !m.width) m.contact = Math.min(...hits.map(e => distance(e, this)));
     this.hit(m, hits, finalHit);
   }
 
   updateShots(dt) {
     for (let i = this.shots.length - 1; i >= 0; i--) {
       const s = this.shots[i], step = Math.min(s.left, dt * (s.speed || 28));
+      const allowed = e => !e.drop && (!s.from || before(s.from, e, s.arc));
+      // Test the whole stretch flown this tick, so a bell touching the thrower is not skipped.
+      const target = this.enemies.find(e => {
+        const { ahead, aside } = bearing(s, e);
+        return allowed(e) && Math.hypot(Math.max(0, -ahead, ahead - step), aside) < shotRadius(e);
+      });
       s.x += Math.sin(s.angle) * step;
       s.z += Math.cos(s.angle) * step;
       s.left -= step;
-      const target = this.enemies.find(e => !e.drop && distance(e, s) < (e.heavy ? 1.04 : .77));
       if (target) {
         if (s.splash > 0) {
-          const splashed = this.enemies.filter(e => !e.drop && distance(e, s) <= s.splash + (e.heavy ? .5 : 0));
+          const splashed = this.enemies.filter(e => allowed(e) && distance(e, s) <= s.splash + (e.heavy ? .5 : 0));
           this.events.push({ type: "splash", x: s.x, z: s.z, radius: s.splash, heroId: this.heroId });
           this.hit(s.move, splashed.length ? splashed : [target], true);
         } else {
@@ -380,12 +359,9 @@ export class Battle {
       const canCancel = !m || (!m.cost && m.age >= (m.cancelAt ?? m.duration)) || artEarlyCancel;
       if (canCancel) {
         this.attackQueue.shift();
-        this.facing = kind === "shot" ? (queued.aim ?? this.aim) : (input.aiming ? this.aim : direction);
-        if (kind === "shot") {
-          this.attack("shot", null, queued.aim ?? this.aim);
-        } else {
-          this.triggerCombo(kind);
-        }
+        this.facing = queued.aim ?? direction;
+        if (kind === "shot") this.attack("shot");
+        else this.triggerCombo(kind);
         // Refresh any chained follow-up queued behind this move so rapid 3-hit chords (e.g. H-H-L) never expire mid-windup.
         if (this.attackQueue.length && this.move && !this.move.cost) {
           const rate = this.boost ? this.hero.boostAtkSpeed : 1;
@@ -415,16 +391,14 @@ export class Battle {
     this.wave = wave(this.ms);
     this.replenish();
 
-    // Update aim before buffering a shot so the aimed direction is locked in cleanly on release.
-    if (input.aim !== undefined && (input.aiming || input.shot || input.light || input.heavy)) {
-      this.aimAt(input.aim);
-    }
+    if (input.aiming) this.aimAt(input.aim);
     // Always capture fresh edge inputs even during hitstop (order-preserving FIFO + independent dash/jump).
     if (input.dash) this.dashBuffer = .24;
     if (input.jump) this.jumpBuffer = .24;
     if (input.heavy) this.queueAttack("H");
     if (input.light) this.queueAttack("L");
-    if (input.shot) this.queueAttack("shot", this.aim);
+    // A long press carries the camera angle of its release; a tap follows the body.
+    if (input.shot) this.queueAttack("shot", input.shotAim);
 
     if (this.freeze > 0) {
       this.freeze = Math.max(0, this.freeze - dt);
@@ -482,17 +456,9 @@ export class Battle {
     if (m) {
       const atkRate = this.boost && !m.cost ? this.hero.boostAtkSpeed : 1;
       if (m.cost && m.name !== "heal" && !m.lunge) speed = 0;
-      if (m.age < m.windup && (m.step || m.reach < 5)) {
-        if (m.step < 0) {
-          speed = (-m.step / m.windup) * Math.min(1, (m.windup - m.age) / (dt * atkRate));
-          angle = this.facing + Math.PI;
-        } else if (m.step > 0) {
-          speed = (m.step / m.windup) * Math.min(1, (m.windup - m.age) / (dt * atkRate));
-          angle = this.facing;
-        } else {
-          speed = 4.2;
-          angle = this.facing;
-        }
+      if (m.age < m.windup && m.step) {
+        speed = (m.step / m.windup) * Math.min(1, (m.windup - m.age) / (dt * atkRate));
+        angle = this.facing;
       } else if (m.cost && m.lunge && m.age >= m.windup && m.age < m.windup + .14) {
         speed = m.lunge / .14;
         angle = this.facing;

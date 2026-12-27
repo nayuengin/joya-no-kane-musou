@@ -7,6 +7,9 @@ const stick = document.querySelector("#stick");
 const buttons = [...document.querySelectorAll("[data-act]")];
 const held = new Map();
 const heldCounts = { light: 0, shot: 0 };
+// A tap throws where the body faces; holding this long starts aiming with the camera.
+const AIM_AFTER = 160;
+let shotSince = 0;
 // Strict FIFO edge queue so rapid L/H combinations preserve exact press order and fire once per press.
 const edges = [];
 let drag = null, freeLook = false;
@@ -37,17 +40,18 @@ export function clear() {
   for (const btn of buttons) btn.classList.remove("pressed");
 }
 
-function pushEdge(act, now = performance.now()) {
+function pushEdge(act, now = performance.now(), aim = null) {
   if (!act) return;
   // Cap queue length to prevent runaway buffered spam while preserving intentional rapid combos.
   if (edges.length >= 4) edges.shift();
-  edges.push({ act, until: now + 320 });
+  edges.push({ act, aim, until: now + 320 });
 }
 
 function press(id, act, now = performance.now()) {
   const prev = held.get(id);
   if (prev === "light" || prev === "shot") heldCounts[prev]--;
   held.set(id, act);
+  if (act === "shot" && !heldCounts.shot) shotSince = now;
   if (act === "light" || act === "shot") heldCounts[act]++;
   if (act && act !== "shot") pushEdge(act, now);
 }
@@ -55,7 +59,7 @@ function press(id, act, now = performance.now()) {
 function releaseButton(id, cancelled = false, now = performance.now()) {
   const prev = held.get(id);
   if (prev === "light" || prev === "shot") heldCounts[prev]--;
-  if (prev === "shot" && !cancelled) pushEdge("shot", now);
+  if (prev === "shot" && !cancelled) pushEdge("shot", now, now - shotSince >= AIM_AFTER ? camera.yaw + Math.PI : null);
   held.delete(id);
 }
 
@@ -66,7 +70,7 @@ export function controls(b, now = performance.now(), consumeEdges = true) {
   const { sin, cos } = Math, yaw = camera.yaw;
   const s = sin(yaw), c = cos(yaw);
 
-  let light = false, heavy = false, shot = false, jump = false, dash = false;
+  let light = false, heavy = false, shot = false, shotAim = null, jump = false, dash = false;
   if (consumeEdges) {
     // Drop expired edges.
     while (edges.length && edges[0].until <= now) edges.shift();
@@ -79,7 +83,7 @@ export function controls(b, now = performance.now(), consumeEdges = true) {
       const next = edges.shift();
       if (next.act === "light") light = true;
       else if (next.act === "heavy") heavy = true;
-      else if (next.act === "shot") shot = true;
+      else if (next.act === "shot") { shot = true; shotAim = next.aim; }
       else if (next.act === "jump") jump = true;
     }
   }
@@ -91,8 +95,9 @@ export function controls(b, now = performance.now(), consumeEdges = true) {
     lightHold: heldCounts.light > 0,
     heavy,
     aim: yaw + Math.PI,
-    aiming: heldCounts.shot > 0,
+    aiming: heldCounts.shot > 0 && now - shotSince >= AIM_AFTER,
     shot,
+    shotAim,
     jump,
     dash,
   };

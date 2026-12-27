@@ -1,9 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Vector3 } from "three";
-import { heroRig, swordsman, pose } from "../src/models.js";
-import { HERO_IDS } from "../src/heroes.js";
+import { Quaternion, Vector3 } from "three";
+import { ANATOMY } from "../src/anatomy.js";
+import { heroRig, prepareHero } from "../src/avatars/index.js";
+import { LENGTH, pose } from "../src/motion.js";
+import { HERO_IDS, HEROES } from "../src/heroes.js";
 import { Battle } from "../src/battle.js";
+
+const swordsman = () => heroRig("kitsune"), solePoint = ({ sole }) => sole.getWorldPosition(new Vector3());
 
 test("the lower foot stays planted as each of the 4 heroes runs", () => {
   for (const id of HERO_IDS) {
@@ -15,8 +19,7 @@ test("the lower foot stays planted as each of the 4 heroes runs", () => {
     for (let i = 0; i < 240; i++) {
       b.update(1 / 120, { z: 1 });
       pose(rig, b, 1 / 120);
-      rig.root.updateWorldMatrix(true, true);
-      const feet = rig.limbs.map(l => new Vector3(0, -.446, .04).applyMatrix4(l.shin.matrixWorld));
+      const feet = rig.limbs.map(solePoint);
       const low = feet[0].y < feet[1].y ? 0 : 1;
       if (last) speeds.push((feet[low].z - last[low].z) * 120);
       last = feet;
@@ -54,7 +57,7 @@ test("contact speed follows real movement within 4 cm of the floor", () => {
   for (let i = 0; i < 300; i++) {
     b.update(1 / 120, { z: -1 });
     pose(rig, b, 1 / 120);
-    const feet = rig.limbs.map(l => l.shin.localToWorld(new Vector3(0, -.446, .04)));
+    const feet = rig.limbs.map(solePoint);
     if (i > 90) feet.forEach((p, k) => samples.push({ y: p.y, v: (last[k].z - p.z) * 120 }));
     last = feet;
   }
@@ -103,9 +106,112 @@ test("distinct 3D rigs have unique hero anatomy and settle cleanly into victory 
     const rotations = parts.flatMap(p => p.quaternion.toArray());
     reference ??= rotations;
     assert.ok(rotations.every((value, i) => value === reference[i]), name);
-    for (const { shin } of rig.limbs) assert.ok(Math.abs(shin.localToWorld(new Vector3(0, -.446, .04)).y) < .01);
+    for (const limb of rig.limbs) assert.ok(Math.abs(solePoint(limb).y) < .01);
     const ribbon = rig.limbs[0].tails[3].rotation.x;
     pose(rig, b, 1 / 60, 2.15);
     assert.notEqual(rig.limbs[0].tails[3].rotation.x, ribbon);
   }
+});
+
+test("the four skeletons differ in proportion, not just in scale", () => {
+  const ratios = HERO_IDS.map(id => {
+    const a = ANATOMY[id];
+    return [a.thigh + a.shin, a.upper + a.fore, a.shoulder[0], a.hipW, a.head].map(v => v / a.stature);
+  });
+  for (let i = 0; i < ratios.length; i++) for (let j = 0; j < i; j++) {
+    const widest = Math.max(...ratios[i].map((v, n) => Math.abs(v / ratios[j][n] - 1)));
+    assert.ok(widest > .06, `${HERO_IDS[i]} and ${HERO_IDS[j]} share proportions (${widest})`);
+  }
+});
+
+// How far a point sits from the spine, where 1 is the skin of the trunk at that height.
+function trunkDepth(rig, world) {
+  const { trunk, chest } = rig.anatomy, p = rig.chest.worldToLocal(world.clone()), y = p.y + chest;
+  const n = trunk.findIndex(row => row[0] > y);
+  if (n < 1) return Infinity;
+  const k = (y - trunk[n - 1][0]) / (trunk[n][0] - trunk[n - 1][0]);
+  const [, half, front, back] = trunk[n].map((v, i) => trunk[n - 1][i] + (v - trunk[n - 1][i]) * k);
+  return Math.hypot(p.x / half, p.z / (p.z > 0 ? front : back));
+}
+
+test("knees, elbows, forearms, soles and weapons stay plausible through every technique", () => {
+  const point = new Vector3(), elbow = new Vector3(), wrist = new Vector3();
+  for (const id of HERO_IDS) {
+    const rig = heroRig(id), names = [...Object.keys(HEROES[id].moves), ...Object.keys(HEROES[id].arts)];
+    for (const name of [...names, "dash", "jump", "hurt"]) {
+      const b = new Battle(id);
+      b.enemies.length = 0;
+      b.energy = 100;
+      if (names.includes(name)) b.attack(name);
+      if (name === "hurt") Object.assign(b, { recoil: .25, away: 1 });
+      let loose = 0;
+      for (let i = 0; i < 150; i++) {
+        b.update(1 / 120, { dash: name === "dash" && !i, jump: name === "jump" && !i, z: name === "dash" ? 1 : 0 });
+        b.next = Infinity;
+        pose(rig, b, 1 / 120);
+        rig.root.updateMatrixWorld(true);
+        for (const bone of rig.bones) assert.ok(Number.isFinite(bone.matrixWorld.elements.reduce((a, c) => a + c)), `${id} ${name} ${bone.name}`);
+        for (const limb of rig.limbs) {
+          assert.ok(limb.shin.rotation.x >= 0 && limb.shin.rotation.x < 2.56, `${id} ${name} knee ${limb.shin.rotation.x}`);
+          assert.ok(limb.hand.rotation.x <= 0 && limb.hand.rotation.x > -2.56, `${id} ${name} elbow ${limb.hand.rotation.x}`);
+          assert.ok(solePoint(limb).y > -.005, `${id} ${name} sole ${solePoint(limb).y}`);
+          limb.hand.getWorldPosition(elbow);
+          limb.wrist.getWorldPosition(wrist);
+          for (const k of [.3, .6, 1]) {
+            const depth = trunkDepth(rig, point.lerpVectors(elbow, wrist, k));
+            assert.ok(depth > 1, `${id} ${name} forearm inside the trunk (${depth.toFixed(2)}) at frame ${i}`);
+          }
+        }
+        if (rig.hold > .97 && !rig.sword2) {
+          // The palm of the second hand rides on the shaft; one 120 Hz frame may slip while the elbow folds past its limit.
+          const size = rig.anatomy.hand / .178;
+          rig.blade.worldToLocal(rig.limbs[1].wrist.localToWorld(point.set(-.026 * size, -.083 * size, .004)));
+          loose = Math.hypot(point.x, point.y) > .05 ? loose + 1 : 0;
+          assert.ok(loose < 3, `${id} ${name} second hand off the shaft (${Math.hypot(point.x, point.y).toFixed(2)}) at frame ${i}`);
+        }
+        const [front, rear] = LENGTH[id];
+        for (const blade of [rig.blade, rig.blade2]) if (blade) for (const z of [front, -rear]) {
+          blade.localToWorld(point.set(0, 0, z));
+          assert.ok(point.y > -.12, `${id} ${name} weapon end ${point.y} at frame ${i}`);
+        }
+      }
+    }
+  }
+});
+
+test("a dodge out of a spin and the victory pose both continue from the last frame", () => {
+  for (const id of HERO_IDS) {
+    const b = new Battle(id), rig = heroRig(id), now = new Quaternion(), last = new Quaternion();
+    b.enemies.length = 0;
+    b.next = Infinity;
+    rig.root.rotation.y = b.facing;
+    b.attack("llh");
+    const step = (input, finale) => {
+      if (!finale) b.update(1 / 120, input);
+      pose(rig, b, 1 / 120, finale);
+      last.copy(now);
+      return rig.chest.getWorldQuaternion(now).angleTo(last);
+    };
+    while (b.move.age < b.move.windup * .55) step({});
+    for (let i = 0; i < 12; i++) assert.ok(step({ dash: !i }) < 1.1, `${id} snaps at frame ${i} of the dodge`);
+    b.elapsed = 30;
+    step({});
+    const ring = rig.charms?.rotation.z;
+    assert.ok(step({}, .01) < .2, `${id} victory`);
+    if (ring !== undefined) assert.ok(Math.abs(rig.charms.rotation.z - ring) < .1, "the slips keep circling");
+  }
+});
+
+test("after the worker fails, waiting and later figures are released and built in place", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let worker;
+  globalThis.Worker = class { constructor() { worker = this; } postMessage() {} terminate() { this.stopped = true; } };
+  try {
+    const first = prepareHero("kitsune");
+    worker.onerror();
+    await first;
+    assert.ok(worker.stopped);
+    await prepareHero("oni");
+    assert.ok(heroRig("oni").bones.length > 40);
+  } finally { delete globalThis.Worker; }
 });

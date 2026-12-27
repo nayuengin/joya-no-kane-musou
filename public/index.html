@@ -68,7 +68,7 @@
       <button class="primary" id="play"><svg><use href="#blade"/></svg>出陣<span aria-hidden="true">›</span></button>
       <nav><button data-board><svg><use href="#trophy"/></svg>世界番付</button>
         <i></i><button data-help><svg><use href="#book"/></svg>遊び方</button></nav>
-      <p class="mouseHelp">マウス移動で視点操作　／　Tab 長押しでカーソル表示</p>
+      <p class="mouseHelp">攻撃は向いている方向へ　／　マウスで視点操作　／　Tab 長押しでカーソル表示</p>
       <p id="failure" role="alert"></p>
     </div>
     <footer><a href="https://github.com/nayuengin/joya-no-kane-musou" target="_blank" rel="noopener">なゆえんじん <span>／</span> GitHub ↗</a></footer>
@@ -93,7 +93,7 @@
     <div id="announce"></div>
     <div id="duel" hidden><span></span><i></i></div>
     <div id="ticker" aria-hidden="true"></div>
-    <div id="lesson">左クリック＝弱、右クリック＝強。組み合わせで技が変化！</div>
+    <div id="lesson">左クリック＝弱、右クリック＝強。攻撃は向いている方向へ出る！</div>
     <div id="countdown" hidden>参</div>
     <div id="controls">
       <div id="stick" aria-label="移動スティック"><i></i></div>
@@ -117,7 +117,7 @@
       <div class="actions">
         <button data-act="jump" aria-label="ジャンプ">跳<kbd>Space</kbd></button>
         <button data-act="dash" aria-label="ダッシュ回避">避<kbd>Shift</kbd></button>
-        <button data-act="shot" aria-label="遠距離攻撃 長押しで照準、離して発射">射<kbd>E / K</kbd></button>
+        <button data-act="shot" aria-label="遠距離攻撃 短押しで向いている方向へ発射、長押しで照準、離して発射">射<kbd>E / K</kbd></button>
         <button data-act="heavy" aria-label="強攻撃">強<kbd>右クリック</kbd></button>
         <button data-act="light" aria-label="弱攻撃">弱<kbd>左クリック</kbd></button>
       </div>
@@ -131,12 +131,13 @@
   <p>4人の討伐者から1人を選び、108体の鐘を倒すタイムを競います。<br>左クリック（弱）と右クリック（強）の組み合わせで多彩な技と奥義が繰り出せます。</p>
   <dl>
     <dt>移動・視点</dt><dd>WASDで移動。マウスを動かして視点を回し、Tabを押している間だけカーソルを表示。スマホは左スティックと画面ドラッグ。</dd>
+    <dt>攻撃の向き</dt><dd>いま向いている方向へ出ます。敵を自動では狙わないので、敵のほうへ移動しながら攻撃しましょう。周囲すべてに届くのは <b>弱→弱→強</b>、<b>弱→弱→弱→強</b> と、大梵鐘の奥義だけです。</dd>
     <dt>大鐘</dt><dd>構え中は守りが堅い。予兆を避けたら、反撃の隙に派生技や奥義を叩き込もう。</dd>
     <dt>弱攻撃</dt><dd>左クリック・J・スマホ「弱」 ／ 長押しで弱三連</dd>
     <dt>強攻撃</dt><dd>右クリック・U・スマホ「強」 ／ 弱と組み合わせて派生技や奥義へ</dd>
     <dt>主なコンボ</dt><dd><b>弱→強</b> 突進・奇襲 ／ <b>弱→弱→強</b> 広範囲殲滅 ／ <b>弱→弱→弱→強</b> 最大締め ／ <b>強→強</b> 単体特大</dd>
     <dt>奥義派生</dt><dd>ゲージが溜まるとコンボの最後に自動発動。<b>強→弱</b> 直線貫通(40) ／ <b>強→強→弱</b> 回復強化(60) ／ <b>弱→強→強</b>・<b>弱弱弱強→強</b> 全体一掃(100)</dd>
-    <dt>遠距離</dt><dd>E・K・中クリック・スマホ「射」 ／ タップ即発射、長押しで照準して離すと発射</dd>
+    <dt>遠距離</dt><dd>E・K・中クリック・スマホ「射」 ／ 短押しで向いている方向へ発射、長押しで照準し、離すとカメラの方向へ発射</dd>
     <dt>回避・跳躍</dt><dd>Shift「避」で通常技を中断。コンボは維持。直前回避で敵が減速＋ゲージ増加。Space「跳」で跳躍</dd>
   </dl>
   <p>白狐（万能）・金剛（剛力＆強攻撃アーマー）・疾風（超高速多段＆ゲージ特化）・桜花（広域結界＆三連霊符）で技と戦法が変わります。赤い予兆は円は外へ、扇と直線は横へ、輪は中心へ！</p>
