@@ -1,0 +1,8 @@
+node_modules/
+.work/
+.wrangler/
+.yomiyasu/
+.env*
+.dev.vars*
+dist/
+REPORT-*.md

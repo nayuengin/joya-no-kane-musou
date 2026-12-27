@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "joya-no-kane-musou",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "joya.nayuengin.dev", "custom_domain": true }],
+  "assets": { "directory": "./dist", "run_worker_first": ["/api/*"] },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "joya-no-kane-ranking",
+    "database_id": "3ed25fe6-329f-4c86-a2e3-d1bae0ef6ad7"
+  }],
+  "ratelimits": [{
+    "name": "LIMIT",
+    "namespace_id": "261227109",
+    "simple": { "limit": 30, "period": 60 }
+  }]
+}

@@ -1,0 +1,85 @@
+import { playerName, summarize, verify } from "./src/rules.js";
+
+function reply(data, status = 200) {
+  return Response.json(data, { status, headers: {
+    "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+  } });
+}
+
+const error = status => reply({}, status);
+
+const columns = "id,name,score,count,best,ms";
+async function ranking(db, id) {
+  const [leaders, personal] = await db.batch([
+    db.prepare(`SELECT ${columns} FROM battles WHERE name IS NOT NULL ORDER BY score DESC,id LIMIT ?`).bind(10),
+    db.prepare(`SELECT ${columns}, 1 + (
+      SELECT count(*) FROM battles r WHERE r.name IS NOT NULL AND
+      (r.score > me.score OR (r.score = me.score AND r.id < me.id))
+    ) AS rank FROM battles me WHERE id=? AND name IS NOT NULL`).bind(id),
+  ]);
+  return reply({
+    top: leaders.results.map((entry, i) => ({ ...entry, rank: i + 1 })),
+    mine: personal.results[0] ?? null,
+  });
+}
+
+async function handle(request, { DB, LIMIT }) {
+  const now = Date.now();
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const read = path === "/api/ranking";
+  if (!read && !["/api/start", "/api/publish"].includes(path)) return error(404);
+  if (request.method !== (read ? "GET" : "POST")) return error(405);
+  const ip = request.headers.get("cf-connecting-ip") || "local";
+  if (!(await LIMIT.limit({ key: path + ":" + ip })).success) return error(429);
+  if (read) {
+    const id = Number(url.searchParams.get("mine"));
+    return ranking(DB, Number.isSafeInteger(id) && id > 0 ? id : 0);
+  }
+
+  if (request.headers.get("origin") !== url.origin) return error(403);
+  if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return error(415);
+  let text = "", bytes = 0;
+  const decoder = new TextDecoder();
+  if (!request.body) return error(400);
+  for await (const chunk of request.body) {
+    bytes += chunk.byteLength;
+    if (bytes > (path === "/api/start" ? 256 : 65536)) return error(413);
+    text += decoder.decode(chunk, { stream: true });
+  }
+  let data;
+  try { data = JSON.parse(text + decoder.decode()); } catch { return error(400); }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return error(400);
+
+  const oldest = now - 2 * 3600000;
+  if (path === "/api/start") {
+    const token = crypto.randomUUID();
+    await DB.batch([
+      DB.prepare("DELETE FROM battles WHERE name IS NULL AND started < ?").bind(oldest),
+      DB.prepare("INSERT INTO battles (ticket, started) VALUES (?, ?)").bind(token, now),
+    ]);
+    return reply({ token });
+  }
+
+  const { token, kills, ms } = data;
+  const name = playerName(data.name);
+  if (!name || typeof token !== "string" || !/^[a-f0-9-]{36}$/.test(token)) return error(400);
+  if (!verify(data)) return error(422);
+  const { score, best } = summarize(kills);
+  const values = [name, score, kills.length, best, ms];
+  // Repeating a submission after a dropped connection may only return the same record.
+  const result = await DB.prepare(`UPDATE battles SET (name,score,count,best,ms)=(?,?,?,?,?)
+    WHERE ticket=? AND started BETWEEN ? AND ?
+    AND (name IS NULL OR (name,score,count,best,ms)=(?,?,?,?,?)) RETURNING id`)
+    .bind(...values, token, oldest, now - ms + 1000, ...values).first();
+  return result ? ranking(DB, result.id) : error(409);
+}
+export default {
+  async fetch(request, env) {
+    try { return await handle(request, env); }
+    catch (exception) {
+      console.error("Ranking request failed", exception.name);
+      return error(503);
+    }
+  },
+};

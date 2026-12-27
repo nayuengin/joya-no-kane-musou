@@ -1,0 +1,277 @@
+import * as T from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+
+const ink = 0x161937, navy = 0x313566, snow = 0xfff8e5, gold = 0xffbb43, red = 0xf33126;
+const bronze = 0x286863, dark = 0x142736, amber = 0xff9024, stone = 0x586388;
+const painted = new T.MeshPhongMaterial({ vertexColors: true, shininess: 26, specular: 0x353444 });
+
+function group(parent, x=0,y=0,z=0) {
+  const node = new T.Group();
+  node.position.set(x,y,z);
+  parent?.add(node);
+  return node;
+}
+
+// Bake a single vertex-coloured mesh per rigid part. Only joints need updating.
+function part(parent, draw) {
+  const parts = [];
+  function add(shape, color, x, y, z, rx=0, ry=0, rz=0) {
+    const g = shape.index ? shape.toNonIndexed() : shape;
+    g.deleteAttribute("uv");
+    const colors = new Float32Array(g.attributes.position.count * 3);
+    const c = new T.Color(color);
+    for (let i=0; i<colors.length; i+=3) c.toArray(colors,i);
+    g.setAttribute("color",new T.BufferAttribute(colors,3));
+    g.rotateX(rx).rotateY(ry).rotateZ(rz).translate(x,y,z);
+    parts.push(g);
+  }
+  draw({
+    ell: (c,x,y,z,a,b,d,rz=0,n=12) => add(new T.SphereGeometry(1,n,Math.max(4,n/2)).scale(a,b,d),c,x,y,z,0,0,rz),
+    box: (c,x,y,z,w,h,d,rz=0,ry=0,rx=0) => add(new T.BoxGeometry(w,h,d),c,x,y,z,rx,ry,rz),
+    cone: (c,x,y,z,top,bottom,h,rz=0,n=16,depth=1) => add(new T.CylinderGeometry(top,bottom,h,n).scale(1,1,depth),c,x,y,z,0,0,rz),
+    ring: (c,x,y,z,r,t,rx=0,arc=Math.PI*2,rz=0) => add(new T.TorusGeometry(r,t,6,24,arc),c,x,y,z,rx,0,rz),
+    sweep: (c,points,n=8) => {
+      const curve = new T.CatmullRomCurve3(points.map(([x,y,z])=>new T.Vector3(x,y,z)));
+      const g = new T.TubeGeometry(curve, points.length-1,1,n);
+      const a = g.attributes.position;
+      for (let k=0;k<points.length;k++) {
+        const center = curve.getPointAt(k/(points.length-1));
+        for (let j=0;j<=n;j++) {
+          const index = k*(n+1)+j;
+          const v = new T.Vector3().fromBufferAttribute(a,index).sub(center).multiplyScalar(points[k][3]).add(center);
+          a.setXYZ(index,v.x,v.y,v.z);
+        }
+      }
+      g.computeVertexNormals();
+      add(g,c,0,0,0);
+    },
+    lathe: (c,points,n=24) => add(new T.LatheGeometry(points.map(p=>new T.Vector2(...p)),n),c,0,0,0),
+  });
+  const mesh = new T.Mesh(mergeGeometries(parts), painted);
+  parent.add(mesh);
+  return mesh;
+}
+
+const sides = [-1,1];
+export function swordsman() {
+  const root = group(), hips = group(root,0,.85), chest = group(hips,0,.13);
+  const head = group(chest,0,.48), hair = group(head,0,.15,-.115);
+  part(chest,({cone,ell,ring,box})=>{
+    cone(ink,0,.19,0,.217,.145,.42,0,16,.68);
+    cone(navy,0,-.04,0,.168,.232,.24,0,16,.77);
+    cone(gold,0,0,0,.183,.208,.11,0,16,.92);
+    cone(0xaa501f,0,0,0,.197,.199,.013,0,16,.92);
+    box(snow,.081,.211,.09,.117,.353,.037,-.35);
+    for (const i of sides) {
+      ell(gold,i*.033,0,.181,.045,.033,.025);
+      box(gold,i*.054,-.085,.18,.017,.159,.016,i*.22);
+      ell(gold,i*.07,-.165,.18,.021,.037,.017);
+    }
+    box(gold,-.015,.208,.115,.027,.43,.022,-.45);
+    ring(gold,0,.22,-.136,.111,.014,0,5.85,-1.43);
+    ell(red,0,.427,0,.201,.096,.181);
+    ell(0xad102a,0,.4,.017,.19,.054,.176,.14);
+  });
+  part(head,({ell,cone,sweep})=>{
+    ell(0xc8cdec,0,.097,-.031,.148,.158,.15);
+    ell(snow,0,.077,.066,.138,.173,.141);
+    ell(snow,0,-.012,.127,.074,.076,.094);
+    for (const i of sides) {
+      cone(snow,i*.101,.229,.068,.006,.073,.248,-i*.13,8,.68);
+      cone(red,i*.102,.226,.094,.003,.044,.17,-i*.13,8,.6);
+      ell(red,i*.067,.081,.192,.071,.035,.01,i*.53);
+      ell(red,i*.048,.162,.182,.013,.047,.013,-i*.42);
+      ell(red,i*.072,.025,.177,.041,.01,.013,i*.55);
+      ell(ink,i*.064,.087,.198,.057,.021,.013,i*.45);
+      sweep(snow,[[i*.06,.16,-.09,.07],[i*.124,.115,-.101,.048],[i*.19,.076,-.13,.001]]);
+      sweep(0xb8c2dc,[[i*.067,.123,-.11,.057],[i*.112,.08,-.105,.042],[i*.167,.024,-.14,.001]]);
+      ell(gold,i*.061,.087,.203,.023,.009,.007,i*.45);
+    }
+    ell(ink,0,-.009,.22,.016,.011,.008);
+  });
+  part(hair,({ell,sweep})=>{
+    ell(gold,0,.017,-.023,.069,.061,.057);
+    for (let k=-3;k<=3;k++) {
+      sweep(k%2 ? snow : 0xd8dff7,[[0,.04,-.04,.034],[k*.025,.118+k*.012,-.149,.061],
+        [k*.055,.08+k*.011,-.26,.044],[k*.074,.01+k*.024,-.356,.021],[k*.066,-.079+k*.03,-.39,.001]]);
+    }
+    for (const i of sides) sweep(gold,[[0,.05,0,.009],[i*.08,-.06,-.12,.009],[i*.095,-.21,-.16,.005]]);
+  });
+  const limbs = sides.map(i=>{
+    const arm = group(chest,i*.178,.35), hand = group(arm,0,-.284);
+    const leg = group(hips,i*.105,0), shin = group(leg,0,-.398);
+    const ribbon = group(chest,i*.073,.423,-.12);
+    part(arm,({cone,ell})=>{
+      ell(i>0?snow:ink,0,0,0,.089,.095,.094);
+      cone(i>0?snow:ink,0,-.15,0,.085,i>0?.14:.073,.32);
+    });
+    part(hand,({cone,ell,box})=>{
+      cone(i>0?snow:dark,0,-.117,0,i>0?.132:.063,i>0?.18:.05,.264,0,i>0?6:12);
+      if (i>0) {
+        cone(gold,0,-.233,0,.179,.182,.018,0,6);
+        box(gold,.003,-.139,-.145,.012,.15,.012,-.51,0,-.12);
+        for (let k=0;k<5;k++) ell(gold,.025+.026*Math.sin(k*1.257),-.16+.026*Math.cos(k*1.257),-.153,.014,.014,.009,0,8);
+      } else {
+        for (const y of [-.02,-.2]) cone(gold,0,y,0,.068,.069,.018);
+      }
+      ell(ink,0,-.265,0,.054,.075,.067);
+    });
+    part(leg,({cone,sweep})=>{
+      cone(navy,0,-.193,0,.116,.166,.493,0,12,1.14);
+      cone(gold,0,-.422,0,.166,.168,.017,0,12,1.14);
+      for (const side of sides) {
+        for (const x of [-.065,0,.065]) {
+          cone(ink,x,-.26,side*(x===0?.157:.143),.008,.016,.31,-x*.86,6,.6);
+        }
+        for(let j=0;j<3;j++) {
+          const r=.076-j*.021;
+          const points=Array.from({length:11},(_,k)=>{
+            const x = Math.cos(k*Math.PI/10)*r;
+            const y = -.398+Math.sin(k*Math.PI/10)*r;
+            return [x,y,side*(.191-Math.abs(x)*.31),.005];
+          });
+          sweep(gold,points,4);
+        }
+      }
+    });
+    part(shin,({cone,ell})=>{
+      cone(snow,0,-.194,0,.075,.047,.36);
+      for (let j=0;j<4;j++) cone(0x978da0,0,-.088-j*.067,0,.072-j*.005,.072-j*.005,.009,.13*i);
+      ell(ink,0,-.375,.04,.072,.069,.139);
+      ell(gold,0,-.433,.046,.071,.013,.126);
+    });
+    const tails = [];
+    for (let k=0; k<6; k++) {
+      const joint = k ? group(tails[k-1],0,0,-.14) : ribbon;
+      part(joint,({box})=>box(red,0,0,-.07,.084,.014,.154));
+      joint.rotation.z = i*.94;
+      joint.rotation.x = k ? 0 : -.35;
+      tails.push(joint);
+    }
+    arm.rotation.z = .27*i;
+    leg.rotation.z = .09*i;
+    ribbon.rotation.y = -.38*i;
+    return { i, arm, hand, leg, shin, tails };
+  });
+  const sword = group(limbs[0].hand,0,-.268,0);
+  part(sword,({box,ell})=>{
+    box(ink,0,0,0,.036,.036,.33);
+    ell(gold,0,0,.14,.094,.076,.018);
+    for (let k=0;k<9;k++) {
+      const t=k/8, y=t*t*.064, z=.18+.085*k;
+      box(0x168fe5,0,y,z,.025,.057-.026*t**4,.09,0,0,-.18*t);
+      box(0x9dffff,0,y-.011,z,.028,.032-.02*t**4,.092,0,0,-.18*t);
+      box(snow,0,y-.024,z,.03,.009,.092,0,0,-.18*t);
+    }
+    for (let i=0;i<6;i++) box(gold,0,0,-.13+i*.045,.04,.04,.012,.36);
+  });
+  sword.rotation.x = 1.15;
+  return {root, hips, chest, head, hair, limbs, sword};
+}
+
+export function bell() {
+  const root = group();
+  part(root,({lathe,ell,cone,ring,sweep})=>{
+    lathe(bronze,[[.56,.31],[.63,.32],[.598,.54],[.51,.72],[.76,.765],[.687,.923],
+      [.592,1.3],[.526,1.74],[.497,1.88],[.419,2],[.282,2.064],[0,2.088]]);
+    for (const [y,r,h] of [[.322,.643,.06],[.764,.776,.109],[.911,.712,.035],[1.71,.55,.048],[2.016,.393,.025]]) {
+      lathe(gold,[[r-.055,y-.009],[r,y],[r-h*.4,y+h],[r-.06,y+h]],20);
+    }
+    ring(bronze,0,2.169,0,.153,.058);
+    for (const [y,r,num] of [[1.835,.511,12],[1.947,.457,10]]) {
+      for (let j=0;j<num;j++) ell(gold,r*Math.sin(j*6.283/num),y,r*Math.cos(j*6.283/num),.048,.048,.048,0,6);
+    }
+    ell(dark,0,1.504,.514,.353,.191,.084);
+    ell(amber,0,1.495,.577,.257,.131,.056);
+    ell(0xffed73,0,1.479,.603,.219,.104,.043);
+    ell(ink,0,1.52,.65,.028,.123,.018);
+    ell(dark,0,1.09,.635,.225,.158,.044);
+    for (let k=-2;k<=2;k++) ell(gold,.081*k,1.141-k*k*.022,.683-.016*Math.abs(k),.051,.119,.02,-k*.61,8);
+    ell(0xab4b21,0,1.083,.7,.041,.037,.018);
+    ell(0x5c1324,0,.627,.27,.562,.196,.412);
+    ell(red,0,.577,.371,.504,.125,.309);
+    for (const i of sides) {
+      sweep(gold,[[i*.373,1.934,0,.114],[i*.529,1.99,0,.137],[i*.599,2.122,0,.091],
+        [i*.567,2.229,0,.054],[i*.47,2.33,0,.004]]);
+      sweep(gold,[[0,1.546,.649,.036],[i*.19,1.596,.608,.045],[i*.35,1.73,.44,.012]]);
+      sweep(gold,[[i*.286,.955,.646,.025],[i*.433,1.01,.537,.022],[i*.492,1.124,.431,.023],[i*.574,1.06,.357,.02]]);
+      ell(ink,i*.73,.55,0,.107,.293,.11,i*.48,8);
+      ell(dark,i*.823,.348,0,.136,.156,.152,0,8);
+      cone(gold,i*.789,.471,0,.14,.135,.072,i*.41,8);
+      ell(ink,i*.323,.24,0,.131,.245,.16,0,8);
+      ell(ink,i*.338,.117,.07,.184,.118,.241,0,8);
+      cone(snow,i*.357,.664,.607,.081,.004,.244,i*.12,8);
+      cone(snow,i*.164,.445,.649,.003,.053,.147,i*.14,8);
+    }
+    for (let i=0;i<12;i++) cone(gold,.697*Math.sin(i*.524),.753,.697*Math.cos(i*.524),.09,0,.116,0,4);
+  });
+  return root;
+}
+
+export function lantern() {
+  const root = group();
+  part(root,({box,cone,ell})=>{
+    box(stone,0,.09,0,1,.18,1);
+    box(stone,0,.274,0,.79,.19,.79);
+    box(snow,0,.372,0,.79,.038,.79);
+    for(const i of sides) for(const j of sides) box(gold,i*.455,.146,j*.455,.103,.083,.103);
+    cone(stone,0,.65,0,.249,.443,.59,0,4);
+    box(stone,0,1,0,.66,.13,.66);
+    box(0xffc35c,0,1.275,0,.426,.46,.426);
+    for(const i of sides) {
+      box(stone,i*.214,1.265,0,.082,.436,.512);
+      ell(amber,i*.257,1.265,0,.007,.123,.114);
+      ell(stone,i*.265,1.272,-.039,.008,.114,.092);
+      box(dark,0,1.231,i*.221,.373,.017,.025);
+      for(const j of sides) box(dark,j*.033,1.267,i*.221,.016,.443,.025);
+    }
+    box(ink,0,1.497,0,.766,.101,.766);
+    box(stone,0,1.547,0,1.1,.099,1.1);
+    for (const i of sides) for(const j of sides) box(gold,i*.529,1.59,j*.529,.127,.108,.127,.25*i);
+    box(snow,0,1.613,0,1.117,.065,1.117);
+    box(snow,0,1.693,0,.768,.129,.768);
+    cone(snow,0,1.767,0,.119,.475,.174,0,4);
+    ell(gold,0,1.852,0,.184,.07,.184);
+    for (let k=0;k<7;k++) ell(stone,.111*Math.cos(k*.898),1.896,.111*Math.sin(k*.898),.069,.088,.073);
+    ell(snow,0,1.967,0,.129,.128,.129);
+  });
+  return root;
+}
+
+export function pose(model,b,dt) {
+  const { root, hips, chest, head, hair, sword, limbs } = model;
+  const { sin, cos } = Math;
+  const motion = b.move, t = b.elapsed, running = b.running, air = Math.min(1,b.y*4);
+  const p = motion ? Math.min(1, motion.age / motion.duration) : 0;
+  const strike = motion ? Math.min(1, Math.max(0,(motion.age-motion.windup+.095)/.19)) : 0;
+  const amount = motion ? Math.min(1, motion.age*23, (1-p)*3.5) : 0;
+  const side = motion?.name === "two" ? -1 : 1;
+  const sweep = amount * side * (strike*2-1);
+  const spin = motion && ["three","skill"].includes(motion.name) ? strike*Math.PI*2 : 0;
+  const dash = b.sprint > 0 ? Math.min(1,b.sprint*10) : 0;
+  root.position.set(b.x,b.y,b.z);
+  const turn = b.facing - root.rotation.y;
+  root.rotation.y += Math.atan2(sin(turn),cos(turn)) * (1-Math.exp(-dt*(motion?48:19)));
+  hips.position.y = .85 + .014*sin(3*t) + running*(.045*Math.abs(cos(b.stride))-.069) - dash*.15 - amount*.055;
+  hips.rotation.y = -.09*sin(b.stride)*running + spin;
+  chest.rotation.set(.085 + running*.25 + dash*.5 + amount*.13, sweep*1.03 + .17*sin(b.stride)*running, -.12*sweep);
+  head.rotation.set(-chest.rotation.x*.59,-chest.rotation.y*.55,.042*sin(t*1.9));
+  hair.rotation.set(.13*sin(t*6)+.1*running,-.16*sin(5*t),.12*cos(t*4));
+  for(const {i,arm,hand,leg,shin,tails} of limbs) {
+    const gait = sin(b.stride)*i*running;
+    leg.rotation.x = -gait*.74 - .18*running - air*(i===1?.97:-.22) - dash*i*.69 - i*.34*amount;
+    leg.rotation.z = i*(.13 + .13*amount);
+    shin.rotation.x = running*(.19+Math.max(0,-cos(b.stride)*i)*1.07)+air*.71 + dash*.39 + amount*.17;
+    arm.rotation.x = gait*.66 - .11 - (i<0 ? 1.37 : .48)*amount + dash*.71;
+    arm.rotation.y = i<0 ? sweep*1.31 : -.26*sweep;
+    arm.rotation.z = i*(.245+.12*running+.06*sin(t*3)+.43*air+.54*amount);
+    hand.rotation.x = -.12 - running*.32 - amount*.29;
+    for(let k=0;k<tails.length;k++) {
+      const joint=tails[k];
+      joint.rotation.x = (k===0 ? -.58 + running*.54 : .048) + .12*sin(t*5.2-k*.77+i) + (k===0?amount*.49:0);
+      joint.rotation.y = k===0 ? -.47*i + .33*sweep : .084*sin(4*t-k*.8);
+      joint.rotation.z = k===0 ? i*1.12 : .09*cos(t*4-k*.79);
+    }
+  }
+  sword.rotation.set(.68-amount*.5 + running*.92, -.62+1.76*sweep, -.68+amount*.8);
+}
