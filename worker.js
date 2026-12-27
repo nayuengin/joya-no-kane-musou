@@ -33,6 +33,14 @@ async function handle(request, { DB, LIMIT }) {
   const ip = request.headers.get("cf-connecting-ip") || "local";
   if (!(await LIMIT.limit({ key: path + ":" + ip })).success) return error(429);
   if (read) {
+    if (url.searchParams.has("time")) {
+      const time=Number(url.searchParams.get("time"));
+      const start=Number(url.searchParams.get("start"));
+      if (!Number.isInteger(time) || time<3000 || time>3600000 ||
+          !Number.isSafeInteger(start) || start<1) return error(400);
+      return reply(await DB.prepare(`SELECT count(*)+1 AS rank,max(ms) AS ahead FROM trials
+        WHERE name IS NOT NULL AND (ms<? OR (ms=? AND id<?))`).bind(time,time,start).first());
+    }
     const id = Number(url.searchParams.get("mine"));
     return ranking(DB, Number.isSafeInteger(id) && id > 0 ? id : 0);
   }
@@ -54,11 +62,11 @@ async function handle(request, { DB, LIMIT }) {
   const oldest = now - 2 * 3600000;
   if (path === "/api/start") {
     const token = crypto.randomUUID();
-    await DB.batch([
+    const [,trial]=await DB.batch([
       DB.prepare("DELETE FROM trials WHERE name IS NULL AND started < ?").bind(oldest),
-      DB.prepare("INSERT INTO trials (ticket, started) VALUES (?, ?)").bind(token, now),
+      DB.prepare("INSERT INTO trials (ticket, started) VALUES (?, ?) RETURNING id").bind(token, now),
     ]);
-    return reply({ token });
+    return reply({ token, id:trial.results[0].id });
   }
 
   const { token, kills, ms } = data;

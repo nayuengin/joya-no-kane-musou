@@ -1,5 +1,5 @@
 import * as T from "three";
-import { bell, swordsman, pose } from "./models.js";
+import { bell, bellPose, inkOutline, swordsman, pose } from "./models.js";
 import { halo, stage } from "./stage.js";
 import { LIMIT } from "./rules.js";
 import { effects } from "./effects.js";
@@ -24,34 +24,60 @@ export function createView(canvas) {
     renderer.setPixelRatio(Math.min(devicePixelRatio,pixelLimit,Math.sqrt(2300000/(w*h))));
     renderer.setSize(w,h,false);
     camera.aspect=w/h;
+    camera.fov=camera.aspect<.87?72:58;
     camera.updateProjectionMatrix();
   }
   resize();
   window.addEventListener("resize",resize);
-  const hero=swordsman(), template=bell().children[0], glow=halo();
+  const hero=swordsman(), glow=halo();
   scene.add(hero.root);
   const environment=stage(scene,glow);
-  const enemy=instances(scene,template.geometry,template.material,LIMIT*2);
-  const illuminated=template.material.clone();
-  illuminated.emissive.set(0x923d0c);
-  const struck=instances(scene,template.geometry,illuminated,LIMIT);
-  const veil=template.material.clone();
-  veil.transparent=true;
-  veil.depthWrite=false;
-  veil.opacity=.12;
-  const near=instances(scene,template.geometry,veil,LIMIT);
+  const bells={}, batches=[];
+  for(const kind of ["circle","fan","line","donut"]) {
+    const mesh=bell(kind).children[0];
+    inkOutline(mesh);
+    const veil=mesh.material.clone();
+    veil.onBeforeCompile=mesh.material.onBeforeCompile;
+    veil.transparent=true;
+    veil.depthWrite=false;
+    veil.opacity=.16;
+    const body=instances(scene,mesh.geometry,mesh.material,LIMIT*2);
+    const near=instances(scene,kind==="fan"?mesh.geometry.clone():mesh.geometry,veil,LIMIT*2);
+    if(kind==="fan") for(const batch of [body,near]) {
+      batch.geometry.setAttribute("opening",new T.InstancedBufferAttribute(new Float32Array(LIMIT*2),1));
+    }
+    const ink=instances(scene,mesh.geometry,mesh.children[0].material,LIMIT*2);
+    bells[kind]={body,near,ink};
+    batches.push(body,near,ink);
+  }
+  const eyes=instances(scene,new T.PlaneGeometry(),new T.MeshBasicMaterial({
+    map:glow,blending:T.AdditiveBlending,transparent:true,depthWrite:false
+  }),LIMIT*2);
   const floorShadow=instances(scene,new T.PlaneGeometry(), new T.MeshBasicMaterial({
     color:0x101035,transparent:true,opacity:.86,depthWrite:false,map:glow
-  }),LIMIT+1);
+  }),LIMIT+3);
   const zones=telegraphs(scene);
   const afterglow=new T.MeshBasicMaterial({color:0x53eaff,transparent:true,depthWrite:false,
     blending:T.AdditiveBlending});
   const reticle=document.querySelector("#reticle");
   const temp=new T.Object3D(), color=new T.Color(), look=new T.Vector3(), project=new T.Vector3();
-  const flying=[], words=[];
+  const flying=[], words=[], warnings=[];
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
   const vfx=effects(scene,glow,instances,imprint,reduced);
-  let kick=0, flash=0, previous, ghost;
+  let kick=0, flash=0, previous, ghost, distance, finale;
+  function warning(index,x,y,remaining) {
+    if (!warnings[index]) {
+      const fang=document.createElement("i");
+      fang.className="fang";
+      document.querySelector("#numbers").append(fang);
+      warnings.push(fang);
+    }
+    const fang=warnings[index], scale=Math.max(.001,Math.abs(x),Math.abs(y));
+    fang.hidden=false;
+    fang.style.left=(50+46*x/scale)+"%";
+    fang.style.top=(48-34*y/scale)+"%";
+    fang.style.transform=`translate(-50%,-50%) rotate(${Math.atan2(-34*y,46*x*camera.aspect)}rad) scale(${remaining<.2?1.4:1})`;
+  }
   function imprint(batch,x,y,z,sx,sy,sz,rx,ry,rz,tint,orientation) {
     if (batch.count===batch.instanceMatrix.count) return;
     temp.position.set(x,y,z);
@@ -64,11 +90,24 @@ export function createView(canvas) {
     batch.count++;
   }
   function glyph(x,y,z,value,type) {
+    if(type==="soul" && words.filter(w=>w.type==="soul").length>=3) return;
+    const point=new T.Vector3(x,y,z).project(camera);
+    if(point.z>1 || Math.abs(point.x)>1.1 || Math.abs(point.y)>1.1) return;
+    if(type!=="soul") {
+      for(const w of words) {
+        if(w.type==="soul" || w.t<.52) continue;
+        project.set(w.x,w.y,w.z).project(camera);
+        if(Math.abs(point.x-project.x)*canvas.clientWidth<144 && Math.abs(point.y-project.y)*canvas.clientHeight<104) {
+          w.node.textContent=Number(w.node.textContent)+value;
+          return;
+        }
+      }
+    }
     const node=document.createElement("b");
     node.className=type;
     node.textContent=value;
     document.querySelector("#numbers").append(node);
-    words.push({node,x,y,z,t:.78});
+    words.push({node,x,y,z,type,t:type==="soul"?1.23:.78});
   }
   function react(event,b) {
     vfx.react(event,b);
@@ -79,19 +118,22 @@ export function createView(canvas) {
       afterglow.opacity=b.slow?.42:.21;
     }
     if (event.type==="impact") zones.impact(event.cast);
-    if (event.type==="hurt") kick=.14;
+    if (event.type==="hurt" || event.type==="echo") kick=.14;
     if (event.type!=="slash") return;
     const {move,hits}=event;
     const beam=move.name==="beam", shot=move.name==="shot";
     const area=move.arc===-1;
     if (hits.length) { kick=shot?.03:area?.14:.074; flash=shot?.03:area?.1:.055; }
     hits.forEach((e,i)=>{
-      if (i<10) glyph(e.x,1.8+(i%3)*.24,e.z,move.damage,area||beam?"critical":"hit");
-      if (e.hp<=0) flying.push({...e,age:0});
+      if (i<10 && move.name!=="ult") glyph(e.x,1.8,e.z,move.damage,area||beam?"critical":"hit");
+      if (e.hp<=0) {
+        flying.push({...e,age:0});
+        if(e.delusion) glyph(e.x,1.1,e.z,e.delusion,"soul");
+      }
     });
   }
 
-  const batches=[enemy,near,struck,floorShadow];
+  batches.push(floorShadow,eyes);
   function frame(b,dt,yaw,pitch) {
     if(previous!==b) {
       look.set(b.x,1.12,b.z);
@@ -102,14 +144,45 @@ export function createView(canvas) {
       if(ghost) { scene.remove(ghost); ghost=null; }
       zones.clear();
       kick=flash=0;
+      finale=0;
       previous=b;
       resize();
+      distance=camera.aspect<.87?10:8.1;
     }
-    const t=b.elapsed;
     const cutIn=b.move?.name==="ult" && b.move.age<b.move.windup;
     pose(hero,b,dt);
-    const distance=(camera.aspect<.87?6.9:6.1) + (reduced.matches?0:b.sprint*2.4);
-    const zoom=cutIn?-.65:0;
+    if(b.cleared) {
+      finale+=dt;
+      if(finale<.6) dt*=.2;
+    }
+    const crowd=Math.min(1,b.enemies.length/22);
+    const targetDistance=camera.aspect<.87?10+crowd*3:8.1+crowd*2.3;
+    distance+=(targetDistance-distance)*(1-Math.exp(-dt*3));
+    let zoom=reduced.matches?0:b.sprint*2.4;
+    let lift=.18;
+    if (!reduced.matches && b.move?.name==="ult" && !b.cleared) {
+      const k=T.MathUtils.smoothstep(b.move.age,0,.52)*(1-T.MathUtils.smoothstep(b.move.age,.65,1.04));
+      yaw+=k*2.32;
+      pitch+=(.13-pitch)*k;
+      zoom+=k*.7;
+      lift+=1.44*k;
+    }
+    if(finale>.6) {
+      const k=T.MathUtils.smoothstep(finale,.6,1.67);
+      const portrait=camera.aspect<.87;
+      pitch+=(.11-pitch)*k;
+      zoom+=(4.2-distance)*k;
+      const turn=b.facing+.45-yaw;
+      yaw+=Math.atan2(sin(turn),cos(turn))*k;
+      hero.hips.rotation.y*=1-k;
+      hero.hips.position.y+=(.83-hero.hips.position.y)*k;
+      hero.chest.rotation.y+=(-.36-hero.chest.rotation.y)*k;
+      hero.limbs[0].arm.rotation.x+=(-.59-hero.limbs[0].arm.rotation.x)*k;
+      hero.sword.rotation.set(.38,-1.1,-.35);
+      hero.blade.scale.setScalar(1);
+      hero.blade.position.z=0;
+      lift+=k*(portrait?-1.02:.08);
+    }
     const follow=1-Math.exp(-dt*13);
     look.x+=(b.x-look.x)*follow;
     look.z+=(b.z-look.z)*follow;
@@ -120,9 +193,10 @@ export function createView(canvas) {
     const h=(distance+zoom)*cos(pitch);
     camera.position.set(look.x+sin(yaw)*h+shake*sin(performance.now()*.091),
       look.y+(distance+zoom)*sin(pitch)+shake*cos(performance.now()*.082),look.z+cos(yaw)*h);
-    camera.lookAt(look.x,look.y+.18,look.z);
+    const offset=camera.aspect<.87?0:1.28*T.MathUtils.smoothstep(finale,.6,1.67);
+    camera.lookAt(look.x+offset*cos(yaw),look.y+lift,look.z-offset*sin(yaw));
     camera.updateMatrixWorld();
-    environment(dt,camera,b.kills.length);
+    environment(dt*(b.slow?.2:1),camera,finale,b.slow);
     for(const batch of batches) batch.count=0;
     zones.frame(b,dt);
     if(ghost) {
@@ -141,44 +215,75 @@ export function createView(canvas) {
         reticle.style.left=(project.x+1)*50+"%";
       }
     }
-    vfx.frame(b,dt,camera,hero.sword);
+    vfx.frame(b,dt,camera,hero);
     imprint(floorShadow,b.x,.018,b.z,1.85,1.34,1,-Math.PI/2,0,0);
-    function bells(x,z,scale,hit) {
+    for(const {shin} of hero.limbs) {
+      project.set(0,-.446,.04);
+      shin.localToWorld(project);
+      if(project.y<.13) imprint(floorShadow,project.x,.021,project.z,.52,.72,1,-Math.PI/2,b.facing,0);
+    }
+    function drawBell(e,pose,scale) {
+      const {x,y,z,pitch,yaw:angle,roll,stretch,glow:charge}=pose;
       const depth=(x-b.x)*sin(yaw)+(z-b.z)*cos(yaw);
       const lateral=Math.abs((x-b.x)*cos(yaw)-(z-b.z)*sin(yaw));
-      if (depth>h*.35 || (depth>-.16 && lateral<scale*1.12+.21)) return near;
-      return hit&&!reduced.matches?struck:enemy;
+      const hide=depth>h*.58 || (depth>-.16 && lateral<scale*1.12+.21);
+      const group=bells[e.kind];
+      const batch=hide?group.near:group.body;
+      if(e.kind==="fan") {
+        const opening=batch.geometry.getAttribute("opening");
+        opening.setX(batch.count,e.impact?1-T.MathUtils.smoothstep(e.impact.age,.12,.32):charge*.32);
+        opening.needsUpdate=true;
+      }
+      const sx=scale/Math.sqrt(stretch);
+      imprint(batch,x,y,z,sx,scale*stretch,sx,pitch,angle,roll,e.tint);
+      if(hide) return;
+      if(Math.hypot(x-b.x,z-b.z)<6) {
+        group.ink.setMatrixAt(group.ink.count++,temp.matrix);
+      }
+      if(charge>0) {
+        const height=e.kind==="line"?1.18:e.kind==="circle"?.81:1;
+        const front=e.kind==="line"?.88:e.kind==="circle"?1.14:1;
+        const mouth=e.kind==="fan" && e.impact;
+        project.set(0,(mouth?.59:1.49)*height,.72*front).applyMatrix4(temp.matrix);
+        const size=scale*(.35+.8*charge);
+        imprint(eyes,project.x,project.y,project.z,size,size*(mouth?.83:.55),1,0,0,0,
+          e.stun?0xffffbc:0xff5324,camera.quaternion);
+      }
     }
+    let warningCount=0;
     for(const e of b.enemies) {
+      const point=bellPose(e,b.enemyTime);
+      project.set(point.x,point.y+1,point.z).project(camera);
+      e.offscreen=project.z>1 || project.z< -1 || Math.abs(project.x)>1 || Math.abs(project.y)>1;
+      if(e.cast && e.offscreen) {
+        const behind=project.z>1;
+        warning(warningCount++,behind?-project.x:project.x,behind?-Math.abs(project.y):project.y,e.cast.remaining);
+      }
       const scale=e.heavy?1.14:.72;
-      const hop=Math.sin(t*7+e.id);
-      const attack=e.cast;
-      const charge=attack?1-attack.remaining/attack.delay:0;
-      const lift=e.kind==="circle"?charge*charge*.81:0;
-      const lean=e.kind==="line"?charge*.6:charge*.31;
-      const sway=e.kind==="donut" && attack?sin(t*36)*.13:hop*.105;
-      const batch=bells(e.x,e.z,scale,e.stun>.23);
-      imprint(batch,e.x,.05+Math.abs(hop)*.16+e.stun+lift,e.z,scale,scale*(1-charge*.13),scale,
-        attack?-lean:e.stun*1.83,e.angle+(e.kind==="fan"?charge*.92:0),sway,
-        e.stun?0xffbaa0:attack?0xff7660:e.tint);
-      imprint(floorShadow,e.x,.019,e.z,scale*3.1,scale*2.3,1,-Math.PI/2,0,0);
+      if(b.freeze && e.stun && !reduced.matches) point.x+=.026*sin(performance.now()*.14);
+      drawBell(e,point,scale);
+      imprint(floorShadow,point.x,.019,point.z,scale*3.1,scale*2.3,1,-Math.PI/2,0,0);
     }
+    for(let i=warningCount;i<warnings.length;i++) warnings[i].hidden=true;
     for(let i=flying.length-1;i>=0;i--) {
       const e=flying[i];
       e.age+=dt;
-      if(e.age>.48) {flying.splice(i,1);continue;}
-      const k=e.age/.48, s=(e.heavy?1.14:.72)*(1-k*k);
-      const x=e.x-sin(e.angle)*k*1.7, z=e.z-cos(e.angle)*k*1.7;
-      const batch=bells(x,z,s,k<.11);
-      imprint(batch,x,k*(1-k)*5,z,s,s*(1-.5*Math.max(0,1-k*6)),s,-k*4,e.angle,k*3,0xffc573);
+      if(e.age>=.15) { flying.splice(i,1); continue; }
+      const k=e.age/.15;
+      const jitter=reduced.matches?0:.026*sin(performance.now()*.14);
+      drawBell(e,{x:e.x+jitter,y:k*.24,z:e.z,pitch:-k*.54,yaw:e.angle,roll:k*.32,
+        stretch:1-.45*sin(k*Math.PI),glow:1},e.heavy?1.14:.72);
     }
+    let soul=0;
     for(let i=words.length-1;i>=0;i--) {
       const w=words[i];
       w.t-=dt;
       if (w.t<0) { w.node.remove(); words.splice(i,1);continue; }
-      project.set(w.x,w.y+.85-w.t,w.z).project(camera);
-      w.node.style.transform=`translate(-50%,-50%) translate(${(1+project.x)*50}vw,${(1-project.y)*50}dvh) scale(${1+Math.max(0,w.t-.6)*2})`;
-      w.node.style.opacity=project.z>1?0:Math.min(1,w.t*3);
+      const name=w.type==="soul";
+      project.set(w.x,w.y+(name?(1.08-w.t)*2.35:.85-w.t),w.z).project(camera);
+      const shift=name?soul++*37:0;
+      w.node.style.transform=`translate(-50%,-50%) translate(${(1+project.x)*50}vw,calc(${(1-project.y)*50}dvh - ${shift}px)) scale(${name?1:1+Math.max(0,w.t-.6)*2})`;
+      w.node.style.opacity=project.z>1 || (name && w.t>1.08)?0:Math.min(1,w.t*3);
     }
     for (const batch of batches) {
       batch.instanceMatrix.needsUpdate=true;

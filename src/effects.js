@@ -1,4 +1,5 @@
 import * as T from "three";
+import { bell } from "./models.js";
 
 const tau = Math.PI*2;
 const {sin,cos}=Math;
@@ -43,36 +44,162 @@ function wave(ink,light,angle=Math.PI,crest=false) {
   });
 }
 
-function crescent(reverse) {
+function moon() {
   return paint(768,c=>{
-    if(reverse) c.scale(-1,1);
-    const gradient=c.createRadialGradient(0,0,.55,0,0,1);
-    for (const [t,col] of [[0,"#0854cc00"],[.56,"#0874efa1"],[.78,"#55faff"],[.86,"#ffffff"],
-      [.92,"#ebffff"],[.94,"#0971cf"],[1,"#69ffff00"]]) gradient.addColorStop(t,col);
-    const start=Math.PI/2-Math.acos(reverse?-.4:-.18);
-    const length=Math.PI-2*start;
-    for (let j=0;j<4;j++) {
-      const r=.995-j*.083;
+    for(let j=0;j<4;j++){
       c.beginPath();
-      c.arc(0,0,r,start+.16*j,start+length-.12*j);
-      for (let i=100;i>=0;i--) {
-        const k=i/100,a=start+.16*j+(length-.28*j)*k;
-        const inner=r-(j?.013:.39)*sin(k*Math.PI)**.6*(.28+k);
-        c.lineTo(cos(a)*inner,sin(a)*inner);
+      for(let i=0;i<=128;i++) {
+        const t=i/128,a=t*4.85+j*.13,r=.96-j*.047;
+        c.lineTo(r*cos(a),r*sin(a));
       }
-      c.closePath(); c.fillStyle=j?"#eeffffbb":gradient; c.fill();
+      for(let i=128;i>=0;i--){
+        const t=i/128,a=t*4.85+j*.13,r=.96-j*.047-(j?.009:.25)*sin(Math.PI*t)**.72;
+        c.lineTo(r*cos(a),r*sin(a));
+      }
+      const g=c.createLinearGradient(-1,0,1,0);
+      g.addColorStop(0,"#fffde3");g.addColorStop(.28,"#ffe780");g.addColorStop(.74,"#ff9b2f");g.addColorStop(1,"#fffed4");
+      c.fillStyle=j?"#ffffffbb":g;c.fill();
+      c.strokeStyle="#fff5be";c.lineWidth=.008;c.stroke();
     }
   });
 }
 
+function cracks() {
+  return paint(512,c=>{
+    c.lineJoin="round";
+    for(let j=0;j<13;j++){
+      c.rotate(tau/13);
+      c.beginPath(); c.moveTo(0,.08);
+      for(let i=1;i<=7;i++) c.lineTo(.08*sin(i*3.8+j),i*(.1+.03*sin(j*4)));
+      for(const [ink,w] of [["#081331",.035],["#8deaff",.014],["white",.005]]) {
+        c.strokeStyle=ink; c.lineWidth=w; c.stroke();
+      }
+    }
+  });
+}
+
+function swordTrail(scene) {
+  const geometry=new T.BufferGeometry();
+  const points=new T.BufferAttribute(new Float32Array(10*4*3),3);
+  const colors=new T.BufferAttribute(new Float32Array(10*4*4),4);
+  const indices=[];
+  for(let i=0;i<36;i++) if(i%4!==3) indices.push(i,i+1,i+4,i+4,i+1,i+5);
+  geometry.setIndex(indices);
+  geometry.setAttribute("position",points);
+  geometry.setAttribute("color",colors);
+  const mesh=new T.Mesh(geometry,new T.MeshBasicMaterial({
+    transparent:true,depthWrite:false,vertexColors:true,side:T.DoubleSide
+  }));
+  mesh.frustumCulled=false;
+  mesh.material.forceSinglePass=true;
+  mesh.renderOrder=2;
+  scene.add(mesh);
+  const history=[],p=new T.Vector3();
+  let previous;
+  return (b,blade)=>{
+    const m=b.cleared?null:b.move;
+    if(m!==previous) history.length=0;
+    previous=m;
+    mesh.visible=m?.name==="one" || m?.name==="two";
+    if(!mesh.visible) return;
+    blade.updateWorldMatrix(true,false);
+    const world=z=>new T.Vector3(0,.04,z).applyMatrix4(blade.matrixWorld);
+    if(history[0]?.age!==m.age) history.unshift({age:m.age,base:world(.17),tip:world(.91)});
+    if(history.length>10) history.pop();
+    for(let i=0;i<history.length;i++){
+      const {base,tip,age}=history[i];
+      const speed=tip.distanceTo(history[i+1]?.tip||tip);
+      const fade=Math.max(0,1-(m.age-age)*7);
+      const width=Math.min(1,speed*2)*fade*.83;
+      for(const [j,u,r,g,blue,a] of [[0,0,.01,.03,.18,0],[1,.56,.02,.33,1,.47],
+        [2,.91,.28,.97,1,.86],[3,1,1,1,1,1]]){
+        p.lerpVectors(tip,base,(1-u)*width);
+        points.setXYZ(i*4+j,p.x,p.y,p.z);
+        colors.setXYZW(i*4+j,r,g,blue,a*fade);
+      }
+    }
+    points.needsUpdate=colors.needsUpdate=true;
+    geometry.setDrawRange(0,18*(history.length-1));
+  };
+}
+
+function resonance(scene,glow) {
+  const shrine=new T.Group();
+  const bronze=bell().children[0];
+  bronze.material=bronze.material.clone();
+  bronze.material.transparent=true;
+  bronze.material.depthWrite=false;
+  bronze.material.emissive.set(0x72300c);
+  bronze.scale.setScalar(1.87);
+  shrine.add(bronze);
+  const striker=new T.Group();
+  shrine.add(striker);
+  for(const [x,length,r,color] of [[1.6,3.2,.195,0x832e1a],[.08,.17,.226,0xffcb6b],
+    [.32,.065,.209,0xffbd48],[2.92,.075,.213,0xffbd48],[3.13,.15,.225,0xffcb6b]]){
+    const piece=new T.Mesh(new T.CylinderGeometry(r,r,length,16),new T.MeshPhongMaterial({color}));
+    piece.rotation.z=Math.PI/2;
+    piece.position.x=x;
+    striker.add(piece);
+  }
+  for(const x of [.46,2.7]){
+    const rope=new T.Mesh(new T.CylinderGeometry(.014,.03,5,6),new T.MeshBasicMaterial({color:0xffcd75}));
+    rope.position.set(x,2.6,0);
+    striker.add(rope);
+  }
+  const aura=new T.Sprite(new T.SpriteMaterial({map:glow,transparent:true,depthWrite:false,
+    blending:T.AdditiveBlending,color:0xffa329}));
+  aura.scale.set(7,7,1);aura.position.set(0,2,-1);shrine.add(aura);
+  const shell=new T.Mesh(new T.SphereGeometry(1,48,24),new T.ShaderMaterial({
+    transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,
+    vertexShader:`varying vec3 n,v;
+      void main(){ vec4 pos=modelViewMatrix*vec4(position,1.);
+        n=normalMatrix*normal; v=-pos.xyz; gl_Position=projectionMatrix*pos; }`,
+    fragmentShader:`varying vec3 n,v;
+      void main(){ float edge=1.-abs(dot(normalize(n),normalize(v)));
+        float ring=pow(edge,4.); gl_FragColor=vec4(1.,.51+.48*ring,.22+.73*ring,.43*ring); }`
+  }));
+  shell.material.forceSinglePass=true;
+  scene.add(shrine,shell);
+  return (b,camera)=>{
+    const m=b.cleared?null:b.move;
+    shrine.visible=m?.name==="ult"&&!b.cleared;
+    if(shrine.visible) {
+      const k=Math.min(1,m.age/m.windup), hit=Math.max(0,m.age-m.windup);
+      const strength=T.MathUtils.smoothstep(k,0,.42)*(1-T.MathUtils.smoothstep(hit,.08,.36));
+      shrine.position.set(b.x,1.84+(1-strength)*1.15,b.z);
+      shrine.rotation.y=Math.atan2(camera.position.x-b.x,camera.position.z-b.z)-.25;
+      bronze.rotation.z=sin(hit*32)*.115*strength;
+      bronze.material.opacity=strength*.84;
+      aura.material.opacity=strength*.82;
+      const pull=T.MathUtils.smoothstep(k,0,.68)-T.MathUtils.smoothstep(k,.68,1);
+      striker.position.set(1.27+1.08*pull+hit*4,1.58+pull*.43,.17);
+      striker.rotation.z=pull*.21-hit*.45;
+      striker.scale.setScalar(strength);
+    }
+    shell.visible=!!b.echo&&!b.cleared;
+    if(shell.visible) {
+      shell.position.set(b.echo.x,1,b.echo.z);
+      shell.scale.setScalar(b.echo.radius);
+    }
+  };
+}
+
 export function effects(scene,glow,instances,imprint,reduced) {
   const maps={
-    one:crescent(false),two:crescent(true),
-    three:wave("#0949a4","#61edff"), skill:wave("#c25107","#ffcc41"),
-    ult:wave("#c84909","#ffdd52",Math.PI,true),
-    bloom:wave("#02634d","#41ffad",Math.PI,true), perfect:wave("#173bb3","#68ffff"),
-    fan:wave("#b81741","#ff984c",Math.acos(.67)), circle:wave("#9d3a25","#ffd496")
+    three:cracks(),
+    cleave:paint(384,c=>{
+      c.beginPath();
+      c.moveTo(-.75,-.92);
+      c.bezierCurveTo(.45,-.67,.83,.12,.55,.97);
+      c.bezierCurveTo(.7,.05,.09,-.57,-.75,-.92);
+      c.fillStyle="#b2faff";c.shadowBlur=18;c.shadowColor="#00baff";c.fill();
+      c.strokeStyle="#fff";c.lineWidth=.016;c.stroke();
+    }),
+    skill:moon(),
+    bloom:wave("#02634d","#41ffad",Math.PI,true),
+    donut:wave("#8a1539","#ffd08a"), circle:wave("#9d3a25","#ffd496")
   };
+  const trail=swordTrail(scene), echo=resonance(scene,glow);
   const mark=paint(192,c=>{
     c.beginPath();
     for(let i=0;i<16;i++){
@@ -96,9 +223,16 @@ export function effects(scene,glow,instances,imprint,reduced) {
   const halos=sprites(glow,96,true), stars=sprites(mark,72), petals=sprites(petal,54);
   const chips=instances(scene,new T.OctahedronGeometry(),new T.MeshBasicMaterial(),384);
   const lances=instances(scene,new T.OctahedronGeometry(),new T.MeshBasicMaterial(soft),128);
-  const batches=[chips,lances,petals,stars,halos];
+  const fragments=instances(scene,new T.CylinderGeometry(.55,.78,.42,3,1,true,0,.88),
+    new T.MeshPhongMaterial({side:T.DoubleSide,shininess:46}),256);
+  const charm=sprites(paint(128,c=>{
+    c.fillStyle="#fff3cd"; c.fillRect(-.48,-.92,.96,1.84);
+    c.strokeStyle="#bd311c"; c.lineWidth=.065;c.strokeRect(-.4,-.82,.8,1.64);
+    c.fillStyle="#bd311c"; c.font="bold .7px serif"; c.textAlign="center";c.fillText("祓",0,.26);
+  }),24);
+  const batches=[fragments,charm,chips,lances,petals,stars,halos];
   for (const batch of batches) batch.renderOrder=3;
-  const waves=[], bits=[], flares=[], tracks=[];
+  const broken=[],waves=[], bits=[], flares=[], tracks=[];
   const inverse=new T.Quaternion(), tilt=new T.Quaternion(), spin=new T.Euler();
   function face(batch,camera,x,y,z,size,angle,tint,ratio=1) {
     if (batch.count>=batch.instanceMatrix.count) return;
@@ -106,22 +240,24 @@ export function effects(scene,glow,instances,imprint,reduced) {
     inverse.copy(camera.quaternion).multiply(tilt);
     imprint(batch,x,y,z,size,size*ratio,1,0,0,0,tint,inverse);
   }
-  function ripple(type,o,radius,life,height,delay=0,lean=0) {
+  function ripple(type,o,radius,life,height,lean=0) {
     const mesh=new T.Mesh(plane,new T.MeshBasicMaterial({...soft,map:maps[type],side:T.DoubleSide}));
     mesh.material.forceSinglePass=true;
     mesh.renderOrder=2;
-    mesh.rotation.set(-Math.PI/2+lean,o.angle??o.facing,0,"YXZ");
+    const vertical=type==="cleave";
+    mesh.rotation.set(vertical?0:-Math.PI/2+lean,(o.angle??o.facing)-(vertical?Math.PI/2:0),0,"YXZ");
     mesh.position.set(o.x,height,o.z);
+    if(vertical) mesh.translateX(radius*.56);
     mesh.visible=false;
     scene.add(mesh);
-    waves.push({mesh,radius,life,t:-delay,type});
+    waves.push({mesh,radius,life,t:0,type});
   }
   function scatter(o,count,kind) {
     const flower=kind==="heal";
     for(let i=0;i<count && bits.length<410;i++) {
       const a=i*2.4+Math.random(), speed=flower?1+Math.random()*2:2+Math.random()*6;
       const lift=flower?1.6+Math.random()*2.2:1+Math.random()*5;
-      bits.push({x:o.x,y:flower?.1:1,z:o.z,a,speed,lift,flower,
+      bits.push({x:o.x,snow:kind==="snow",y:flower||kind==="snow"?.1:1,z:o.z,a,speed,lift,flower,
         life:flower?.63+Math.random()*.45:.19+Math.random()*.23,t:0,
         color:flower?(i%3?0xffaec9:0x90ffda):i%2?0xffb213:0xfff7bd});
     }
@@ -131,30 +267,29 @@ export function effects(scene,glow,instances,imprint,reduced) {
       case "dash":
         if(!reduced.matches) tracks.push({type:"dash",x:b.x,y:b.y,z:b.z,angle:b.facing,t:0,life:.34});
         break;
-      case "perfect":
-        ripple("perfect",b,4,.46,.11);
-        break;
       case "heal":
         ripple("bloom",b,3,.78,.12);
         scatter(b,44,"heal");
         break;
       case "impact": {
         const c=event.cast;
-        if (c.kind==="fan" || c.kind==="circle") ripple(c.kind,c,c.radius,.28,.24);
+        if (c.kind==="circle" || c.kind==="donut") ripple(c.kind,c,c.radius,.3,c.kind==="donut"?.82:.24);
         tracks.push({...c,type:c.kind,t:0,life:c.kind==="line"?.19:.3});
         break;
       }
       case "slash": {
         const {move:m,hits}=event;
-        if (m.name==="ult") {
-          for(let j=0;j<(reduced.matches?1:3);j++) ripple("ult",b,18-j*4,.82,.12+j*.12,.115*j);
-        } else if(m.name==="beam") {
+        if (m.name==="beam") {
           tracks.push({type:"beam",angle:b.facing,x:b.x,z:b.z,width:m.width,radius:m.reach,t:0,life:.39});
-        } else if(m.name!=="shot") {
-          const arc=m.name==="one" || m.name==="two";
-          ripple(m.name,b,m.reach,arc?.19:.37,b.y+(arc?1.08:.49),0,arc?(m.name==="one"?.2:-.22):.045);
+        } else if(m.name==="three") {
+          ripple("three",b,m.reach,.51,.065);
+          ripple("cleave",b,1.89,.23,1.65);
+          scatter(b,32,"snow");
+        } else if(m.name==="skill") {
+          ripple("skill",b,m.reach,.54,b.y+1.28,.18);
         }
         for(const [i,e] of hits.entries()){
+          if(e.hp<=0) broken.push({x:e.x,z:e.z,t:-.15,scale:e.heavy?1.36:1});
           if(i<16) flares.push({x:e.x,y:e.heavy?1.54:1,z:e.z,type:m.name,t:0});
           scatter(e,e.hp<=0?6:3,m.name);
         }
@@ -165,20 +300,25 @@ export function effects(scene,glow,instances,imprint,reduced) {
   function remove(mesh) {scene.remove(mesh);mesh.material.dispose();}
   function clear() {
     for(const w of waves) remove(w.mesh);
-    waves.length=bits.length=flares.length=tracks.length=0;
+    broken.length=waves.length=bits.length=flares.length=tracks.length=0;
   }
-  function frame(b,dt,camera,sword) {
+  function frame(b,dt,camera,hero) {
+    const {sword,blade}=hero;
+    trail(b,blade);
+    echo(b,camera);
     for(const batch of batches) batch.count=0;
     const t=b.elapsed;
     for(let i=waves.length-1;i>=0;i--) {
       const w=waves[i], k=(w.t+=dt)/w.life;
-      if(k<0) continue;
       if(k>=1) {remove(w.mesh); waves.splice(i,1); continue;}
       w.mesh.visible=true;
-      const fast=w.type==="one"||w.type==="two";
-      w.mesh.scale.setScalar(w.radius*2*(fast?.86+.14*sin(k*1.57):1-(1-k)**3));
+      const radius=w.type==="cleave"?w.radius:w.type==="donut"?(2.4+(w.radius-2.4)*k)/.9:w.radius*(1-(1-k)**3);
+      w.mesh.scale.setScalar(radius*2);
       w.mesh.material.opacity=Math.min(1,(1-k)*1.75);
-      if(w.type==="ult"||w.type==="bloom") w.mesh.rotation.y+=dt*.8;
+      if(w.type==="skill") {
+        w.mesh.rotation.y+=dt*tau/w.life;
+        w.mesh.position.y=1.12+sin(k*Math.PI)*.71;
+      }
     }
     for(let i=flares.length-1;i>=0;i--){
       const f=flares[i],k=(f.t+=dt)/.23;
@@ -187,14 +327,15 @@ export function effects(scene,glow,instances,imprint,reduced) {
       const tint=f.type==="shot"||f.type==="beam"?0x3eeaff:0xffaa22;
       face(halos,camera,f.x,f.y,f.z,s*1.45,0,tint);
       face(stars,camera,f.x,f.y,f.z,s,f.type==="beam"?.79:.23,0xfff8cc);
-      if(f.type==="shot") face(stars,camera,f.x,f.y,f.z,s*.76,.79,0x9effff);
+      if(f.type==="shot") for(const j of [-1,1]) face(charm,camera,f.x+j*k,f.y+k,f.z,s*.21,j*k*5,0xffffff);
     }
     for(let i=bits.length-1;i>=0;i--){
       const g=bits[i],k=(g.t+=dt)/g.life;
       if (k>=1) {bits.splice(i,1);continue;}
       const a=g.a+(g.flower?g.t*2:0),r=(g.flower?.95:0)+g.speed*g.t*(1-k*.42);
       const x=g.x+r*sin(a),z=g.z+r*cos(a),y=g.y+g.t*(g.lift-(g.flower?.7:10)*g.t);
-      if(g.flower) face(petals,camera,x,y,z,.28*(1-k*k),a+k*5,g.color);
+      if(g.snow) face(halos,camera,x,y,z,.24*(1-k),0,0x93bbf9);
+      else if(g.flower) face(petals,camera,x,y,z,.28*(1-k*k),a+k*5,g.color);
       else {
         const s=1-k;
         imprint(chips,x,y,z,.065*s,.035*s,.29*s,-g.lift*.17+k*2,a,k*5,g.color);
@@ -202,8 +343,8 @@ export function effects(scene,glow,instances,imprint,reduced) {
     }
     for(const s of b.shots) {
       const dx=sin(s.angle),dz=cos(s.angle);
-      face(halos,camera,s.x,1,s.z,.97,0,0x19eaff);
-      face(stars,camera,s.x,1,s.z,.47,.8,0xddffff);
+      face(halos,camera,s.x,1,s.z,.89,0,0x19eaff);
+      face(charm,camera,s.x,1.1,s.z,.41,.48*sin(t*25),0xffffff,1.55);
       const tail=Math.min(1.7,(s.move.reach-s.left)*.5);
       for(let i=-1;i<=1;i++) {
         const d=tail*(i?1:.82);
@@ -223,6 +364,13 @@ export function effects(scene,glow,instances,imprint,reduced) {
         }
       } else if(e.type==="line" || e.type==="beam") {
         const beam=e.type==="beam";
+        if(beam) {
+          const d=k*e.radius, x=e.x+dx*d,z=e.z+dz*d;
+          imprint(lances,x,1.52,z,.36,1.64,.69,-.32,e.angle,0,0xdfffff);
+          face(halos,camera,x,1.33,z,1.6,0,0x32cfff,2.3);
+          imprint(lances,e.x+dx*d*.5,.08,e.z+dz*d*.5,.18*w,.04,d*.5,0,e.angle,0,0x071a52);
+          if(k<.78) scatter({x,z},4,"snow");
+        }
         for(let j=-4;j<=4;j++) {
           const offset=e.width*j*.22, d=e.radius*.5;
           const x=e.x+dx*d+dz*offset,z=e.z+dz*d-dx*offset;
@@ -239,12 +387,30 @@ export function effects(scene,glow,instances,imprint,reduced) {
         const n=e.type==="donut"?24:14;
         for(let j=0;j<n;j++) {
           const a=e.angle+(e.cos?Math.acos(e.cos)*(2*j/(n-1)-1):tau*j/n);
-          const x=e.x+sin(a)*e.radius*.97,z=e.z+cos(a)*e.radius*.97;
+          const r=e.type==="donut"?e.hole+(e.radius-e.hole)*k:e.cos?e.radius*(.14+.86*k):e.radius*.97;
+          const x=e.x+sin(a)*r,z=e.z+cos(a)*r;
           const high=e.type==="donut";
-          const s=high?(1-k)*(1+.48*sin(j*3.5)):.42*(1-k);
-          face(halos,camera,x,s,z,s*2,0,0xff6832,high?1.6:.74);
-          imprint(lances,x,s,z,.085*w,s,.085*w,high?0:.6,a,0,0xffdc85);
+          const s=high?.2*(1-k):.42*(1-k);
+          face(halos,camera,x,high?.81:s,z,s*2,0,0xff6832,.74);
+          imprint(lances,x,high?.81:s,z,.085*w,s,e.cos?.92*w:.085*w,high?0:.6,a,0,0xffdc85);
         }
+      }
+    }
+    for(let i=broken.length-1;i>=0;i--) {
+      const e=broken[i],age=e.t+=dt;
+      if(age<0) continue;
+      if(age>=1) {broken.splice(i,1);continue;}
+      for(let j=0;j<7;j++) {
+        const a=j*tau/7+e.x, r=.25+age*(1.32+j%3);
+        const y=.78+age*(3+j%4-10*age);
+        if(y>0) {
+          const s=e.scale*(.46+.08*(j%4));
+          imprint(fragments,e.x+sin(a)*r,y,e.z+cos(a)*r,s,s,s,age*7,a,age*4+j,j%3?0x317b75:0xf9b044);
+        }
+        const h=age*(2.5+j*.4);
+        const x=e.x+r*.35*sin(a+h),z=e.z+r*.35*cos(a+h);
+        imprint(chips,x,h+.52,z,.041,.105*(1-age),.04,0,a,.3,0xffe67a);
+        face(halos,camera,x,h+.52,z,.28*(1-age),0,0xffad23);
       }
     }
     if (b.boost || b.aiming) {

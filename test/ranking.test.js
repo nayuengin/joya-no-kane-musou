@@ -104,3 +104,25 @@ test("expired runs, method, origin, content type, oversized requests, rate limit
   env.LIMIT.limit = () => ({ success: false });
   assert.equal((await api("start", {})).status, 429);
 });
+
+test("the estimate includes every faster entry and only earlier starters on a tie", async () => {
+  const {db,api}=setup();
+  const add=db.prepare("INSERT INTO trials (ticket,started,score,name,count,best,ms) VALUES (?,0,108000,'鐘',108,1,?)");
+  add.run("fast",25000);
+  add.run("earlier",28000);
+  const {id}=await api("start",{});
+  add.run("later",28000);
+  const estimate=time=>api("ranking?time="+time+"&start="+id);
+  assert.deepEqual(await estimate(28000),{status:200,rank:3,ahead:28000});
+  assert.deepEqual(await estimate(27999),{status:200,rank:2,ahead:25000});
+  assert.deepEqual(await estimate(22000),{status:200,rank:1,ahead:null});
+  assert.equal((await estimate("bad")).status,400);
+  assert.equal((await api("ranking?time=27000&start=-1")).status,400);
+});
+
+test("refills allow full crowds but never an extra kill before the next tick",()=>{
+  const kills=[...Array(10).fill(1000),...Array(5).fill(1250)];
+  assert.ok(verify({ms:3000,kills}));
+  assert.ok(!verify({ms:3000,kills:[...kills,1499]}));
+  assert.ok(verify({ms:3000,kills:[...kills,1500]}));
+});

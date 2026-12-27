@@ -1,4 +1,4 @@
-import { arrivals, GOAL, LIMIT, summarize, wave } from "./rules.js";
+import { arrivals, DUEL_DELAY, GOAL, REFILL, summarize, wave } from "./rules.js";
 
 export const arts = {
   ult:  { title:"百八響", cost:100, duration:1.04, windup:.65, reach:36, damage:1080, arc:-1 },
@@ -49,7 +49,8 @@ export class Battle {
   move = null; elapsed = 0; active = 0; ms = 0;
   enemies = []; shots = []; kills = []; events = [];
   stats = summarize([]);
-  serial = 0; next = 1000; wave = 1; castWait = 0;
+  serial = 0; next = 1000; wave = 1; castWait = 4.15;
+  recoil = 0; enemyTime = 0; echo = null;
   aim = Math.PI; aiming = false; target = null; danger = Infinity;
 
   constructor() {
@@ -64,9 +65,31 @@ export class Battle {
   spawn(x, z, kind = order[this.serial % order.length], heavy = false) {
     const id = ++this.serial;
     const speed = Math.min(6.3, 1.8 + this.wave * .33 + id % 5 * .15);
-    const hp = (this.wave === 1 ? 42 : 50 + (Math.min(6,this.wave) - 2) * 16) * (heavy ? 3 : 1);
+    const tier = Math.max(this.wave,1+Math.floor(this.kills.length/27));
+    const hp = (tier === 1 ? 42 : 50 + (Math.min(6,tier) - 2) * 16) * (heavy ? 3 : 1);
     this.enemies.push({ x, z, id, kind, tint:patterns[kind].tint, heavy, hp, max:hp, speed, vx:0, vz:0,
-      angle:Math.atan2(this.x-x,this.z-z), stun:0, cast:null, wait:0 });
+      angle:Math.atan2(this.x-x,this.z-z), stun:0, cast:null, impact:null, wait:0 });
+  }
+
+  replenish() {
+    if (this.serial===GOAL) return;
+    if (this.kills.length===GOAL-1) {
+      if (this.ms-this.kills.at(-1)<DUEL_DELAY) return;
+      const angle=Math.atan2(-this.x,-this.z);
+      this.spawn(this.x+Math.sin(angle)*5,this.z+Math.cos(angle)*5,"fan",true);
+      this.events.push({type:"wave"});
+      return;
+    }
+    while (this.ms>=this.next) {
+      const count=arrivals(this.next,this.kills.length,this.enemies.length);
+      this.next+=REFILL;
+      for (let i=0;i<count;i++) {
+        const a=this.serial*2.39996;
+        const heavy=(this.serial+1)%36===0;
+        this.spawn(Math.sin(a)*16,Math.cos(a)*16,heavy?"donut":undefined,heavy);
+        if (heavy) this.events.push({type:"wave"});
+      }
+    }
   }
 
   aimAt(angle) {
@@ -114,13 +137,17 @@ export class Battle {
       e.hp-=move.damage;
       e.stun=.27;
       e.cast=null;
+      e.impact=null;
       if (e.hp<=0) this.kills.push(this.ms);
     }
     if (hits.length) {
       this.enemies = this.enemies.filter(e => e.hp > 0);
       this.stats = summarize(this.kills);
-      if (!move.cost) this.energy = Math.min(100, this.energy + hits.length * 7 + 2);
-      this.freeze = move.name==="shot"?.02:move.damage >= 100 ? .087 : .042;
+      if (!move.cost) this.energy = Math.min(100, this.energy + hits.length * 8 + 2);
+      if (move.name!=="ult") {
+        const stop=move.name==="shot"?.02:move.name==="one"||move.name==="two"?.042:.087;
+        this.freeze=Math.max(this.freeze,stop+(hits.some(e=>e.hp<=0)?.024:0));
+      }
     }
     this.events.push({ type:"slash", hits, move });
   }
@@ -133,8 +160,14 @@ export class Battle {
       return;
     }
     if (m.name==="shot") {
-      this.shots.push({x:this.x,z:this.z,angle:this.facing,left:m.reach,move:m});
+      this.shots.push({x:this.x-.4*Math.cos(this.facing),z:this.z+.4*Math.sin(this.facing),
+        angle:this.facing,left:m.reach,move:m});
       this.events.push({type:"shot"});
+      return;
+    }
+    if (m.name==="ult") {
+      this.echo={x:this.x,z:this.z,move:m,radius:0,last:this.serial};
+      this.events.push({type:"echo"});
       return;
     }
     const hits = this.enemies.filter(e=>{
@@ -143,6 +176,11 @@ export class Battle {
       return d<=m.reach+(e.heavy?.6:0) &&
         (m.arc===-1 || d<=1.35 || dx*Math.sin(this.facing)+dz*Math.cos(this.facing)>=m.arc*d);
     });
+    if (hits.length && !m.width) {
+      const target=hits.reduce((a,b)=>distance(a,this)<distance(b,this)?a:b);
+      this.facing=Math.atan2(target.x-this.x,target.z-this.z);
+      m.contact=distance(target,this);
+    }
     this.hit(m,hits);
   }
 
@@ -162,24 +200,14 @@ export class Battle {
     if (!this.hp || this.cleared) return;
     this.active+=realTime;
     this.ms=Math.floor(this.active*1000);
+    this.wave = wave(this.ms);
+    this.replenish();
     if (this.freeze > 0) {
       this.freeze = Math.max(0, this.freeze - dt);
       return;
     }
     this.slow=Math.max(0,this.slow-dt);
     this.elapsed += dt;
-    this.wave = wave(this.ms);
-    if (this.ms >= this.next && this.serial < GOAL) {
-      const boss = this.next % 15000 === 0;
-      const count = Math.min(arrivals(this.next,this.kills.length), LIMIT-this.enemies.length, GOAL-this.serial);
-      for (let i = 0; i < count; i++) {
-        const a = this.serial * 2.39996;
-        const heavy=boss && i===0;
-        this.spawn(Math.sin(a)*16,Math.cos(a)*16,heavy?"donut":undefined,heavy);
-      }
-      if (boss) this.events.push({ type:"wave" });
-      this.next += 1000;
-    }
 
     for (const key of ["invincible","cooldown","sprint","dashWait","chain","castWait","boost"]) {
       this[key] = Math.max(0, this[key] - dt);
@@ -191,7 +219,7 @@ export class Battle {
     if (input.dash && !this.dashWait && !this.move?.cost) {
       if (this.enemies.some(e=>e.cast?.remaining<=.2 && inside(e.cast,this)) && !this.invincible && this.y<.72) {
         this.energy=Math.min(100,this.energy+24);
-        this.slow=.3;
+        this.slow=.5;
         this.events.push({type:"perfect"});
       }
       this.move = null;
@@ -236,18 +264,36 @@ export class Battle {
     const prevX = this.x, prevZ = this.z;
     this.x += Math.sin(angle) * speed * dt;
     this.z += Math.cos(angle) * speed * dt;
+    if (this.recoil) {
+      const step=Math.min(dt,this.recoil);
+      const push=.4*((this.recoil/.25)**2-((this.recoil-step)/.25)**2);
+      this.x+=Math.sin(this.away)*push;
+      this.z+=Math.cos(this.away)*push;
+      this.recoil-=step;
+    }
     confine(this,14);
     const travel = Math.hypot(prevX - this.x, prevZ - this.z);
     if (!this.sprint) this.stride += travel * 2.65;
     this.running += (Math.min(1,travel / (dt * 5)) - this.running) * Math.min(1, dt * 19);
 
     this.updateShots(dt);
-    if (!this.cleared) this.updateEnemies(this.slow?dt*.5:dt);
+    if (this.echo) {
+      const wave=this.echo;
+      wave.radius+=dt*100;
+      const hits=this.enemies.filter(e=>e.id<=wave.last && distance(e,wave)<=wave.radius);
+      if (hits.length) this.hit(wave.move,hits);
+      if (wave.radius>=wave.move.reach) this.echo=null;
+    }
+    if (!this.cleared) this.updateEnemies(this.slow?dt*.2:dt);
   }
 
   updateEnemies(dt) {
-    let casting=0;
-    for (const e of this.enemies) if(e.cast) casting++;
+    this.enemyTime+=dt;
+    let casting=0, unseen=null;
+    for (const e of this.enemies) if(e.cast) {
+      casting++;
+      if (e.offscreen && (!unseen || e.cast.remaining<unseen.remaining)) unseen=e.cast;
+    }
     this.danger=Infinity;
     for (const e of this.enemies) {
       e.x += e.vx * dt;
@@ -257,18 +303,35 @@ export class Battle {
       e.stun = Math.max(0, e.stun - dt);
       e.wait = Math.max(0, e.wait - dt);
       if (e.stun) continue;
+      if (e.impact) {
+        const c=e.impact;
+        c.age+=dt;
+        if (c.kind==="line") {
+          const travel=(c.radius+.5)*Math.min(1,c.age/.15)-.5;
+          e.x=c.x+Math.sin(c.angle)*travel;
+          e.z=c.z+Math.cos(c.angle)*travel;
+        }
+        if (c.age>=.35) e.impact=null;
+        continue;
+      }
       const d = distance(e, this);
       const pattern = patterns[e.kind];
       if (e.cast) {
         const cast=e.cast;
+        // A pan can put two committed casts behind the player. Keep both footprints locked.
+        if (e.offscreen && unseen!==cast) continue;
         cast.remaining-=dt;
         if (cast.remaining<=0) {
           e.cast=null;
+          e.impact={...cast,age:0};
           e.wait=e.kind==="circle"?.86:1.45;
           this.events.push({type:"impact",cast});
           if (inside(cast,this) && !this.invincible && this.y<.72) {
             const damage=e.heavy?32:pattern.damage+Math.min(9,this.wave-1);
             this.hp=Math.max(0,this.hp-damage);
+            this.recoil=.25;
+            this.away=Math.atan2(this.x-cast.x,this.z-cast.z);
+            this.kneel=e.heavy;
             this.invincible=.78;
             this.events.push({type:"hurt",damage});
           }
@@ -281,8 +344,14 @@ export class Battle {
         } else if (d > pattern.range || (e.wait && d>1.5)) {
           e.x += Math.sin(e.angle) * e.speed * dt;
           e.z += Math.cos(e.angle) * e.speed * dt;
-        } else if (!e.wait && !this.castWait && casting<3) {
+        } else if (!e.wait && !this.castWait && casting<3 && !(unseen && e.offscreen)) {
+          e.vx=e.vz=0;
           e.cast={...pattern,kind:e.kind,x:e.x,z:e.z,angle:e.angle,remaining:pattern.delay};
+          if (e.kind==="line") {
+            const dot=e.x*Math.sin(e.angle)+e.z*Math.cos(e.angle);
+            const edge=Math.sqrt(Math.max(0,dot*dot+16.5**2-e.x**2-e.z**2))-dot;
+            e.cast.radius=Math.min(pattern.radius,edge);
+          }
           this.castWait=Math.max(.32,.52-.045*this.wave);
           casting++;
         }
@@ -298,8 +367,8 @@ export class Battle {
         const r = e.heavy || f.heavy ? 1.46 : 1.03, dd = dx * dx + dz * dz;
         if (dd >= r * r) continue;
         const force = (r / Math.sqrt(dd || .001) - 1) * .5;
-        e.x -= dx * force; e.z -= dz * force;
-        f.x += dx * force; f.z += dz * force;
+        if (!e.cast && !e.impact) { e.x -= dx * force; e.z -= dz * force; }
+        if (!f.cast && !f.impact) { f.x += dx * force; f.z += dz * force; }
       }
       confine(e,16.5);
     }

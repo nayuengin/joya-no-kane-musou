@@ -56,6 +56,7 @@ test("a short step forward can land the first strike before 200 ms", () => {
 
 function duel(kind, z) {
   const b = new Battle();
+  b.castWait=0; // Isolated attack tests start after the opening grace period.
   b.enemies.length = 0;
   b.spawn(0, z, kind);
   return b;
@@ -152,4 +153,73 @@ test("jumping out of an attack warning during a normal swing keeps the hit", () 
   advance(b,.19,{jump:true});
   assert.ok(b.y>.72);
   assert.equal(b.kills.length,1);
+});
+
+test("the opening is safe for five seconds and replacements follow the number left", () => {
+  const b = new Battle();
+  advance(b,3);
+  assert.equal(b.enemies.some(e=>e.cast),false);
+  advance(b,2);
+  assert.equal(b.hp,100);
+  const crowd=b.enemies.length;
+  assert.ok(crowd>=12);
+  advance(b,1.1,{skill:true});
+  assert.ok(b.kills.length>0 && b.enemies.length>=crowd);
+});
+
+test("a charge travels the warned length, then leaves a counter window", () => {
+  const b=duel("line",-6);
+  advance(b,.1);
+  const e=b.enemies[0], cast=e.cast;
+  advance(b,cast.remaining+.16);
+  assert.ok(Math.abs(e.z-(cast.z+cast.radius))<.01);
+  assert.ok(e.wait>0 && !e.cast);
+  assert.ok(Math.abs(b.z-.4)<.06 && b.hp===85);
+});
+
+test("only one unseen bell can begin an attack at a time", () => {
+  const b=duel("line",-6);
+  b.spawn(-2,-6,"line");
+  b.enemies.forEach(e=>e.offscreen=true);
+  advance(b,.64);
+  assert.equal(b.enemies.filter(e=>e.cast).length,1);
+});
+
+test("the 108th bell appears alone after the 107th defeat", () => {
+  const b=new Battle();
+  while(b.kills.length<107 && b.hp && b.ms<90000) b.update(1/120,{attack:true,skill:true,ult:true});
+  assert.equal(b.kills.length,107);
+  assert.equal(b.enemies.length,0);
+  advance(b,.6);
+  assert.equal(b.enemies.length,1);
+  assert.equal(b.enemies[0].heavy,true);
+  assert.equal(b.enemies[0].id,108);
+  assert.equal(verify({ms:b.ms,kills:[...b.kills,b.kills.at(-1)]}),false);
+});
+
+test("the bell wave reaches nearby enemies before distant ones and excludes later arrivals",()=>{
+  const b=duel("circle",-2);
+  b.spawn(0,-13);
+  b.energy=100;
+  advance(b,.7,{ult:true});
+  assert.deepEqual(b.enemies.map(e=>e.id),[10]);
+  b.spawn(0,-6);
+  advance(b,.16);
+  assert.deepEqual(b.enemies.map(e=>e.id),[11]);
+  assert.equal(b.kills.length,2);
+  assert.ok(b.kills[1]>b.kills[0]);
+});
+
+test("turning away from two warnings lets the earlier one finish first",()=>{
+  const b=duel("fan",-3);
+  b.spawn(2,-4,"line");
+  advance(b,.65);
+  const [first,second]=b.enemies;
+  const remaining=second.cast.remaining;
+  first.offscreen=second.offscreen=true;
+  advance(b,.2);
+  assert.equal(second.cast.remaining,remaining);
+  assert.ok(first.cast.remaining<.2);
+  advance(b,.35);
+  assert.ok(first.impact && second.cast.remaining<remaining);
 });

@@ -55,6 +55,8 @@ for (const button of document.querySelectorAll("[data-board]")) button.onclick=(
 
 export function submission(ticket,record) {
   const form=$("#entry"), notice=$("#notice");
+  const estimate=$("#estimate");
+  estimate.textContent="";
   form.hidden=record.kills.length!==GOAL;
   notice.textContent=form.hidden?"あと"+(GOAL-record.kills.length)+"体で世界番付に挑戦！":"";
   if(form.hidden) { form.onsubmit=null; return; }
@@ -87,4 +89,14 @@ export function submission(ticket,record) {
     }
   };
   const eHandler=form.onsubmit;
+  ticket.then(async ({id})=>{
+    if(!id) return;
+    try {
+      const {rank,ahead}=await api("ranking?time="+record.ms+"&start="+id);
+      if(form.onsubmit!==eHandler || form.hidden) return;
+      estimate.textContent="予想 "+rank+"位"+(ahead?"　"+(rank-1)+"位を抜くまで "+((record.ms-ahead+1)/1000).toFixed(3)+"秒":"");
+    } catch(e) {
+      if(form.onsubmit===eHandler) estimate.textContent="予想順位を取得できませんでした。";
+    }
+  });
 }

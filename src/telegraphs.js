@@ -51,10 +51,11 @@ export function telegraphs(scene) {
         float fade=1.-max(0.,fill-1.);
         float hot=smoothstep(.68,.98,fill);
         float band=max(border,rail*marks);
-        float a=.12+(.11+.12*hot)*step(d,sweep)+.83*band+.42*rim;
-        vec3 base=progress<0.?vec3(.014,.42,1.):vec3(.94,.005,.028);
+        float a=.22+(.14+.13*hot)*step(d,sweep)+.83*band+.42*rim;
+        vec3 base=vec3(.94,.034,.008);
         vec3 light=progress<0.?vec3(.3,.94,1.):vec3(1.,.16+.22*hot,.025);
         vec3 col=mix(base,light,band);
+        col=mix(vec3(.12,.003,.006),col,smoothstep(.0,.045,edge));
         col=mix(col,vec3(1.,.94,.76),max(.42*rim,border*max(fired,hot*.64)));
         gl_FragColor=vec4(col,min(a,1.)*fade*priority);
         #include <colorspace_fragment>
@@ -95,7 +96,7 @@ export function telegraphs(scene) {
       const m=b.move;
       if (!b.cleared && m?.name==="beam" && m.age<m.windup+.22) {
         const phase=m.age<m.windup?m.age/m.windup:1+(m.age-m.windup)/.22;
-        draw({x:b.x,z:b.z,angle:b.facing,radius:m.reach,width:m.width},-phase);
+        draw({x:b.x,z:b.z,angle:b.facing,radius:m.reach,width:.036},-phase);
       }
       batch.instanceMatrix.needsUpdate=bounds.needsUpdate=phase.needsUpdate=true;
     }

@@ -1,9 +1,14 @@
-export const LIMIT = 64;
+export const LIMIT = 30;
 export const GOAL = 108;
 export const clock = ms => Math.floor(ms/60000) + ":" + String(Math.floor(ms/1000)%60).padStart(2,"0")
   + "." + String(ms%1000).padStart(3,"0");
 export const wave = ms => 1 + Math.floor(ms / 15000);
-export const arrivals = (ms, kills) => 1 + Math.min(6, wave(ms) + Math.floor(kills / 18));
+export const REFILL = 250;
+export const DUEL_DELAY = 350;
+export function arrivals(ms, kills, crowd) {
+  const target = ms === 1000 ? 10 : Math.min(LIMIT, 15 + Math.floor(kills / 5));
+  return Math.max(0, Math.min(5, target - crowd, GOAL - 1 - kills - crowd));
+}
 
 export function playerName(input) {
   if (typeof input !== "string") return null;
@@ -29,9 +34,15 @@ export function verify({ ms, kills }) {
   let next = 1000, crowd = 8, previous = 95;
   for (const [index,time] of kills.entries()) {
     if (!Number.isInteger(time) || time < previous || time > ms) return false;
+    if (index === GOAL-1) return time-previous >= DUEL_DELAY;
     while (next <= time) {
-      crowd = Math.min(LIMIT, crowd + arrivals(next,index));
-      next += 1000;
+      const count = arrivals(next,index,crowd);
+      next += REFILL;
+      if (!count) {
+        next = (Math.floor(time / REFILL)+1)*REFILL;
+        break;
+      }
+      crowd += count;
     }
     if (--crowd < 0) return false;
     previous = time;

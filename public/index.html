@@ -52,13 +52,14 @@
       <div class="progress"><span id="wave"></span><span id="buff"></span></div>
     </div>
     <div class="race"><time id="clock">0:00.000</time><div><span id="kills">0</span> / 108 撃破</div></div>
-    <div class="score"><small>得点</small><b id="points">0</b></div>
+    <div class="score" hidden><small>自己ベスト比</small><b id="split"></b></div>
     <div id="combo" hidden><b></b>連撃</div>
     <div id="reticle" hidden></div>
     <div id="danger" hidden></div>
     <div id="announce"></div>
     <div id="ticker" aria-hidden="true"></div>
     <div id="lesson">長押しで連続攻撃</div>
+    <div id="countdown" hidden>参</div>
     <div id="controls">
       <div id="stick" aria-label="移動スティック"><i></i></div>
       <div class="keys"><kbd>WASD</kbd> 移動　<kbd>ドラッグ</kbd> 視点</div>
@@ -85,7 +86,7 @@
   <p>108体の鐘を倒すまでのタイムを競います。<br>赤い予兆が満ちる前に範囲の外へ！</p>
   <dl>
     <dt>移動</dt><dd>WASD ／ 左のスティック</dd>
-    <dt>視点</dt><dd>画面をドラッグ</dd>
+    <dt>視点</dt><dd>画面をドラッグ。手を離すと鐘の多い方に向きます。赤い牙は画面外からの攻撃の合図です</dd>
     <dt>斬</dt><dd>左クリック・J ／ 長押しで三連斬り</dd>
     <dt>射</dt><dd>右クリック・K ／ 長押しで狙い、離して発射。「射」をドラッグしても狙える</dd>
     <dt>避</dt><dd>Shift ／ 一瞬無敵に。攻撃の直前にかわすと敵が減速し、ゲージが24増える</dd>
@@ -106,6 +107,8 @@
 <dialog id="result">
   <h2>戦績</h2>
   <div class="final"><b id="time"></b></div>
+  <p id="personal"></p>
+  <p id="estimate" role="status"></p>
   <div class="summary"><span>撃破<b id="count"></b></span><span>最大連撃<b id="best"></b></span><span>得点<b id="total"></b></span></div>
   <form id="entry">
     <label for="name">世界番付で公開する名前（1〜12文字）</label>

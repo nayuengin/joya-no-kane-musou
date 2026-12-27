@@ -17,7 +17,7 @@ function courtyard(c,s) {
   const r = s / 2;
   c.translate(r,r);
   const gradient = c.createRadialGradient(0,0,0,0,0,r);
-  for (const [t,color] of [[0,"#839dc7"],[.58,"#647ca8"],[.9,"#455f91"],[1,"#c8e4ff"]]) gradient.addColorStop(t,color);
+  for (const [t,color] of [[0,"#57759f"],[.58,"#394f79"],[.9,"#2c4268"],[1,"#aecfed"]]) gradient.addColorStop(t,color);
   c.fillStyle = gradient;
   c.fillRect(-r,-r,s,s);
   for (let i=-12;i<12;i++) for (let j=-12;j<12;j++) {
@@ -35,10 +35,10 @@ function courtyard(c,s) {
   }
   function mark(width) {
     c.lineWidth=width+3;
-    c.strokeStyle="#243c6875";
+    c.strokeStyle="#14284b52";
     c.stroke();
     c.lineWidth=width;
-    c.strokeStyle="#ffdc8b85";
+    c.strokeStyle="#ffdc8b32";
     c.stroke();
   }
   for (const radius of [205,219,474,478,801,809,849,952]) {
@@ -65,10 +65,33 @@ function courtyard(c,s) {
     }
     if (k%9===4) flower(643,0,42);
   }
+  function pool(x,y,w,h,color) {
+    c.save(); c.translate(x,y); c.scale(w,h);
+    const light=c.createRadialGradient(0,0,0,0,0,1);
+    light.addColorStop(0,color);light.addColorStop(1,color.slice(0,7)+"00");
+    c.fillStyle=light;c.fillRect(-1,-1,2,2);c.restore();
+  }
+  c.globalCompositeOperation="screen";
+  pool(-126,-400,345,927,"#9bdaff66");
+  for(let i=0;i<2300;i++) {
+    const y=Math.random()*s-r,x=-126+(Math.random()-.5)*430+y*.14;
+    c.fillStyle="#b5e3ff14";
+    c.fillRect(x,y,Math.random()*74,Math.random()*3);
+  }
+  for(let k=0;k<8;k++) {
+    c.rotate(tau/8);
+    c.save(); c.rotate(tau/16);
+    pool(937,0,316,151,"#ff83209f");
+    pool(961,0,142,81,"#ffd175b8");
+    c.fillStyle="#ffbd641c";
+    for(let j=0;j<165;j++) c.fillRect(942-Math.random()*216,Math.random()*115-61,2,Math.random()*19);
+    c.restore();
+  }
+  c.globalCompositeOperation="source-over";
   for(let k=0;k<3600;k++) {
     c.rotate(tau/3600);
     c.fillStyle = "#dfedff38";
-    c.beginPath(); c.arc(r-Math.random()*48,0,Math.random()*31,0,tau); c.fill();
+    c.beginPath(); c.arc(r-Math.random()*(49+25*Math.sin(k*.04)),0,Math.random()*31,0,tau); c.fill();
   }
 }
 
@@ -81,7 +104,7 @@ export function halo() {
 }
 
 export function stage(scene,glow) {
-  scene.background = new T.Color(0x081635);
+  scene.background = new T.Color(0x829ddd);
   scene.fog = new T.FogExp2(0x829ddd,.021);
   const light = new T.DirectionalLight(0xffefdf,2.05);
   light.position.set(-6,10,5);
@@ -90,6 +113,20 @@ export function stage(scene,glow) {
   scene.add(light,rim,new T.HemisphereLight(0xe6edff,0xbea6cf,1.8));
 
   const sky = new T.Group();
+  const washed={value:0}, sunrise={value:0};
+  function landscape(map,options) {
+    const mat=new T.MeshBasicMaterial({map,...options});
+    mat.onBeforeCompile=shader=>{
+      shader.uniforms.washed=washed;
+      shader.uniforms.sunrise=sunrise;
+      shader.fragmentShader="uniform float washed, sunrise;\n"+shader.fragmentShader.replace("#include <opaque_fragment>",`
+        float light=dot(outgoingLight,vec3(.21,.72,.07));
+        outgoingLight=mix(outgoingLight,vec3(light),washed);
+        outgoingLight+=sunrise*vec3(.45,.116,.033)*(.36+light);
+        #include <opaque_fragment>`);
+    };
+    return mat;
+  }
   const loader = new T.TextureLoader();
   for (const [i,name] of ["valley","hall"].entries()) {
     const map = loader.load("/"+name+".webp");
@@ -97,13 +134,43 @@ export function stage(scene,glow) {
     map.repeat.x=-1;
     map.offset.x=1;
     const half = new T.CylinderGeometry(54,54,56,96,1,true,(i+.5)*Math.PI,Math.PI);
-    const backdrop = new T.Mesh(half,new T.MeshBasicMaterial({map,side:T.BackSide,fog:false}));
+    const material=landscape(map,{side:T.BackSide,fog:false});
+    const paintSky=material.onBeforeCompile;
+    material.onBeforeCompile=shader=>{
+      paintSky(shader);
+      shader.fragmentShader=shader.fragmentShader.replace("#include <opaque_fragment>",`
+        outgoingLight=mix(vec3(.219,.328,.72),outgoingLight,smoothstep(.0,.25,vMapUv.y));
+        #include <opaque_fragment>`);
+    };
+    const backdrop = new T.Mesh(half,material);
     backdrop.position.y=10.5;
     sky.add(backdrop);
   }
   sky.rotation.y=-.31;
   scene.add(sky);
-  const base = new T.Mesh(new T.CircleGeometry(18,128),new T.MeshBasicMaterial({map:texture(2048,courtyard)}));
+  const mist=new T.Mesh(new T.CircleGeometry(60,64),new T.MeshBasicMaterial({
+    fog:false,map:texture(768,(c,s)=>{
+      c.fillStyle="#829ddd";c.fillRect(0,0,s,s);
+      for(let j=0;j<620;j++){
+        const a=j*2.4,r=s*.4*Math.sqrt(Math.random()),x=s*.5+r*Math.sin(a),y=s*.5+r*Math.cos(a);
+        const cloud=c.createRadialGradient(x,y,0,x,y,48);
+        cloud.addColorStop(0,j%3?"#cedeff48":"#334c9448");cloud.addColorStop(1,"#829ddd00");
+        c.fillStyle=cloud;c.fillRect(x-48,y-48,96,96);
+      }
+    })
+  }));
+  mist.rotation.x=-Math.PI/2;
+  mist.position.y=-17.36;
+  sky.add(mist);
+  const sun = new T.Sprite(new T.SpriteMaterial({transparent:true,depthWrite:false,fog:false,
+    map:texture(256,c=>{
+      const g=c.createRadialGradient(128,128,0,128,128,128);
+      for(const [t,color] of [[0,"#ffffff"],[.29,"#fff8bf"],[.3,"#ffbd57ed"],[.53,"#ff791e71"],[1,"#ff813600"]]) g.addColorStop(t,color);
+      c.fillStyle=g;c.fillRect(0,0,256,256);
+    })}));
+  sun.scale.set(28,28,1);
+  scene.add(sun);
+  const base = new T.Mesh(new T.CircleGeometry(18,128),landscape(texture(2048,courtyard)));
   base.rotation.x = -Math.PI/2;
   scene.add(base);
   for (const [y,h,r,color] of [[-.08,.15,18,0xaac8f1],[-.19,.075,17.98,0xf5ba59],[-.54,.63,17.95,0x354679]]) {
@@ -138,9 +205,16 @@ export function stage(scene,glow) {
     map:glow,transparent:true,opacity:.79,depthWrite:false}));
   scene.add(snow);
 
-  return (dt,cam,count)=>{
+  const morning=new T.Color(0xffb789);
+  return (dt,cam,finale,slow)=>{
     sky.position.copy(cam.position);
-    const dawn = Math.min(count/108,1);
+    washed.value=slow?.81:0;
+    const dawn = T.MathUtils.smoothstep(finale,.18,1.42);
+    sunrise.value=dawn;
+    sun.visible=finale>0;
+    sun.material.opacity=dawn;
+    sun.position.set(cam.aspect<.87?0:-5,3+dawn*6,-36).applyQuaternion(cam.quaternion).add(cam.position);
+    scene.fog.color.set(0x829ddd).lerp(morning,dawn);
     for(const half of sky.children) half.material.color.setRGB(1+dawn*.64,1-dawn*.14,1-dawn*.24);
     light.color.setRGB(1+dawn*.65,.9-dawn*.08,.81-dawn*.21);
     for (let i=1;i<dust.length;i+=3) {

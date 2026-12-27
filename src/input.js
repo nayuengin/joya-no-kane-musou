@@ -6,7 +6,21 @@ const stick = document.querySelector("#stick");
 const buttons = [...document.querySelectorAll("[data-act]")];
 const held = new Map(), queue=new Map();
 let drag, thumb, sx=0, sz=0;
-export const camera = {yaw:0, pitch:.27};
+export const camera = {yaw:0, pitch:.51, manualUntil:0};
+
+export function followCrowd(b,dt) {
+  if (performance.now()<camera.manualUntil || b.aiming || b.move?.cost || b.cleared) return;
+  let x=0,z=0;
+  for (const e of b.enemies) {
+    const dx=b.x-e.x,dz=b.z-e.z, weight=(e.cast?2:1)/Math.max(3,Math.hypot(dx,dz));
+    x+=dx*weight;
+    z+=dz*weight;
+  }
+  if (Math.hypot(x,z)<b.enemies.length*.12) return;
+  const turn=Math.atan2(x,z)-camera.yaw;
+  const delta=Math.atan2(Math.sin(turn),Math.cos(turn));
+  camera.yaw+=Math.max(-1.12,Math.min(1.12,delta*2.4))*dt;
+}
 
 export function clear() {
   held.clear(); queue.clear();
@@ -85,6 +99,7 @@ export function bindInput(active,toggle) {
   };
   window.addEventListener("pointermove",e=>{
     if (drag?.id!==e.pointerId) return;
+    camera.manualUntil=performance.now()+800;
     camera.yaw-=(e.clientX-drag.x)*.006;
     camera.pitch=Math.max(.1,Math.min(.91,camera.pitch+(e.clientY-drag.y)*.004));
     drag.x=e.clientX;drag.y=e.clientY;
