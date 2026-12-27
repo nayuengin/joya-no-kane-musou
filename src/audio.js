@@ -1,7 +1,7 @@
 const music=new Audio("/fight.mp3");
 music.loop=true;
 music.volume=.27;
-let ac, master, bell, rush;
+let ac, master, bell, rush, lastDrop=-1;
 let enabled=true;
 const file=fetch("/bell.mp3").then(r=>r.arrayBuffer()).catch(()=>null);
 
@@ -36,16 +36,21 @@ export function cue(kind,step=0) {
   if(!ac || !master || !enabled) return;
   const now=ac.currentTime;
   const low=kind==="hurt" || kind==="ult";
-  const gong=kind==="gong" || kind==="hit" || kind==="ult";
-  const duration=gong ? (kind==="hit"?.46:3.1) : low?.32:.19;
+  const drop=kind==="land" || kind==="chip";
+  if(drop) {
+    if(now-lastDrop<.09) return;
+    lastDrop=now;
+  }
+  const gong=kind==="gong" || kind==="hit" || kind==="ult" || drop;
+  const duration=drop?.32:gong ? (kind==="hit"?.46:3.1) : low?.32:.19;
   const env=ac.createGain();
   env.connect(master);
-  env.gain.setValueAtTime(gong?.56:.18,now);
+  env.gain.setValueAtTime(drop?.14:gong?.56:.18,now);
   env.gain.exponentialRampToValueAtTime(.0001,now+duration);
   const source=ac.createBufferSource();
   source.buffer=gong && bell ? bell : rush;
   if (gong && bell) {
-    source.playbackRate.value=low?.61:kind==="hit"?1.05+step*.095:.85;
+    source.playbackRate.value=kind==="chip"?3.4:kind==="land"?1.56:low?.61:kind==="hit"?1.05+step*.095:.85;
     source.connect(env);
   } else {
     const filter=ac.createBiquadFilter();

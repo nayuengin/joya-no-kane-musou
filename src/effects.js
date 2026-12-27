@@ -1,5 +1,6 @@
 import * as T from "three";
-import { bell } from "./models.js";
+import { bell, inkOutline } from "./models.js";
+import { cue } from "./audio.js";
 
 const tau = Math.PI*2;
 const {sin,cos}=Math;
@@ -70,7 +71,7 @@ function cracks() {
     for(let j=0;j<13;j++){
       c.rotate(tau/13);
       c.beginPath(); c.moveTo(0,.08);
-      for(let i=1;i<=7;i++) c.lineTo(.08*sin(i*3.8+j),i*(.1+.03*sin(j*4)));
+    for(let i=1;i<=7;i++) c.lineTo(.08*sin(i*3.8+j),i*(.1+.03*sin(j*4)));
       for(const [ink,w] of [["#081331",.035],["#8deaff",.014],["white",.005]]) {
         c.strokeStyle=ink; c.lineWidth=w; c.stroke();
       }
@@ -80,10 +81,11 @@ function cracks() {
 
 function swordTrail(scene) {
   const geometry=new T.BufferGeometry();
-  const points=new T.BufferAttribute(new Float32Array(10*4*3),3);
-  const colors=new T.BufferAttribute(new Float32Array(10*4*4),4);
+  const subdivisions=8, rows=9*subdivisions+1;
+  const points=new T.BufferAttribute(new Float32Array(rows*4*3),3);
+  const colors=new T.BufferAttribute(new Float32Array(rows*4*4),4);
   const indices=[];
-  for(let i=0;i<36;i++) if(i%4!==3) indices.push(i,i+1,i+4,i+4,i+1,i+5);
+  for(let i=0;i<(rows-1)*4;i++) if(i%4!==3) indices.push(i,i+1,i+4,i+4,i+1,i+5);
   geometry.setIndex(indices);
   geometry.setAttribute("position",points);
   geometry.setAttribute("color",colors);
@@ -94,23 +96,30 @@ function swordTrail(scene) {
   mesh.material.forceSinglePass=true;
   mesh.renderOrder=2;
   scene.add(mesh);
-  const history=[],p=new T.Vector3();
+  const history=[],p=new T.Vector3(),base=new T.Vector3(),tip=new T.Vector3();
+  const inner=new T.CatmullRomCurve3(),outer=new T.CatmullRomCurve3();
   let previous;
   return (b,blade)=>{
     const m=b.cleared?null:b.move;
     if(m!==previous) history.length=0;
     previous=m;
-    mesh.visible=m?.name==="one" || m?.name==="two";
+    mesh.visible=(m?.name==="one" || m?.name==="two") && m.age>=.04;
     if(!mesh.visible) return;
     blade.updateWorldMatrix(true,false);
     const world=z=>new T.Vector3(0,.04,z).applyMatrix4(blade.matrixWorld);
     if(history[0]?.age!==m.age) history.unshift({age:m.age,base:world(.17),tip:world(.91)});
     if(history.length>10) history.pop();
-    for(let i=0;i<history.length;i++){
-      const {base,tip,age}=history[i];
-      const speed=tip.distanceTo(history[i+1]?.tip||tip);
-      const fade=Math.max(0,1-(m.age-age)*7);
-      const width=Math.min(1,speed*2)*fade*.83;
+    const steps=(history.length-1)*subdivisions;
+    geometry.setDrawRange(0,18*steps);
+    if(!steps) return;
+    inner.points=history.map(p=>p.base);
+    outer.points=history.map(p=>p.tip);
+    for(let i=0;i<=steps;i++){
+      const f=i/steps;
+      inner.getPoint(f,base);
+      outer.getPoint(f,tip);
+      const fade=Math.max(0,1-(m.age-history.at(-1).age)*7*f);
+      const width=(.08+.76*sin(Math.PI*f))*fade;
       for(const [j,u,r,g,blue,a] of [[0,0,.01,.03,.18,0],[1,.56,.02,.33,1,.47],
         [2,.91,.28,.97,1,.86],[3,1,1,1,1,1]]){
         p.lerpVectors(tip,base,(1-u)*width);
@@ -119,18 +128,21 @@ function swordTrail(scene) {
       }
     }
     points.needsUpdate=colors.needsUpdate=true;
-    geometry.setDrawRange(0,18*(history.length-1));
   };
 }
 
-function resonance(scene,glow) {
+function resonance(scene,glow,reduced) {
   const shrine=new T.Group();
-  const bronze=bell().children[0];
+  const bronze=bell("shrine").children[0];
   bronze.material=bronze.material.clone();
-  bronze.material.transparent=true;
-  bronze.material.depthWrite=false;
-  bronze.material.emissive.set(0x72300c);
-  bronze.scale.setScalar(1.87);
+  bronze.material.emissive.set(0x261700);
+  bronze.material.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace("#include <opaque_fragment>",`
+      float rim=1.-abs(dot(normal,normalize(vViewPosition)));
+      outgoingLight+=vec3(1.,.47,.035)*pow(rim,3.)*2.;
+      #include <opaque_fragment>`);
+  };
+  inkOutline(bronze);
   shrine.add(bronze);
   const striker=new T.Group();
   shrine.add(striker);
@@ -142,8 +154,8 @@ function resonance(scene,glow) {
     striker.add(piece);
   }
   for(const x of [.46,2.7]){
-    const rope=new T.Mesh(new T.CylinderGeometry(.014,.03,5,6),new T.MeshBasicMaterial({color:0xffcd75}));
-    rope.position.set(x,2.6,0);
+    const rope=new T.Mesh(new T.CylinderGeometry(.014,.03,12,6),new T.MeshBasicMaterial({color:0xffcd75}));
+    rope.position.set(x,6,0);
     striker.add(rope);
   }
   const aura=new T.Sprite(new T.SpriteMaterial({map:glow,transparent:true,depthWrite:false,
@@ -166,14 +178,17 @@ function resonance(scene,glow) {
     if(shrine.visible) {
       const k=Math.min(1,m.age/m.windup), hit=Math.max(0,m.age-m.windup);
       const strength=T.MathUtils.smoothstep(k,0,.42)*(1-T.MathUtils.smoothstep(hit,.08,.36));
-      shrine.position.set(b.x,1.84+(1-strength)*1.15,b.z);
-      shrine.rotation.y=Math.atan2(camera.position.x-b.x,camera.position.z-b.z)-.25;
-      bronze.rotation.z=sin(hit*32)*.115*strength;
-      bronze.material.opacity=strength*.84;
+      shrine.position.set(b.x,1.74+(1-strength)*1.15,b.z);
+      shrine.scale.setScalar(reduced.matches?.65:1);
+      shrine.rotation.y=Math.atan2(camera.position.x-b.x,camera.position.z-b.z)-(camera.aspect<.87?1.28:.25);
+      bronze.scale.setScalar(2.8*strength);
+      const release=Math.max(0,hit-.1);
+      bronze.rotation.z=sin(release*32)*.115*strength;
+      bronze.visible=strength>0;
       aura.material.opacity=strength*.82;
       const pull=T.MathUtils.smoothstep(k,0,.68)-T.MathUtils.smoothstep(k,.68,1);
-      striker.position.set(1.27+1.08*pull+hit*4,1.58+pull*.43,.17);
-      striker.rotation.z=pull*.21-hit*.45;
+      striker.position.set(1.84+1.08*pull+release*5,2.52+pull*.43,.17);
+      striker.rotation.z=pull*.21-release*.45;
       striker.scale.setScalar(strength);
     }
     shell.visible=!!b.echo&&!b.cleared;
@@ -182,6 +197,24 @@ function resonance(scene,glow) {
       shell.scale.setScalar(b.echo.radius);
     }
   };
+}
+
+function shard() {
+  const shape=new T.Shape();
+  shape.moveTo(-.33,-.23);
+  shape.lineTo(.17,-.29);
+  shape.lineTo(.38,.12);
+  shape.lineTo(-.12,.32);
+  shape.lineTo(-.29,.08);
+  const geometry=new T.ExtrudeGeometry(shape,{depth:.11,bevelSize:.023,bevelThickness:.02,bevelSegments:1});
+  geometry.translate(0,0,-.055);
+  const colors=new Float32Array(geometry.attributes.position.count*3);
+  for(const {start,count,materialIndex} of geometry.groups) {
+    const color=new T.Color(materialIndex?0xffbf54:0x266567);
+    for(let i=start;i<start+count;i++) color.toArray(colors,i*3);
+  }
+  geometry.setAttribute("color",new T.BufferAttribute(colors,3));
+  return geometry;
 }
 
 export function effects(scene,glow,instances,imprint,reduced) {
@@ -197,9 +230,11 @@ export function effects(scene,glow,instances,imprint,reduced) {
     }),
     skill:moon(),
     bloom:wave("#02634d","#41ffad",Math.PI,true),
+    fan:wave("#982216","#ff902f",Math.acos(.67)),
+    crest:wave("#df5417","#ffdf65",Math.acos(.67)),
     donut:wave("#8a1539","#ffd08a"), circle:wave("#9d3a25","#ffd496")
   };
-  const trail=swordTrail(scene), echo=resonance(scene,glow);
+  const trail=swordTrail(scene), echo=resonance(scene,glow,reduced);
   const mark=paint(192,c=>{
     c.beginPath();
     for(let i=0;i<16;i++){
@@ -223,8 +258,7 @@ export function effects(scene,glow,instances,imprint,reduced) {
   const halos=sprites(glow,96,true), stars=sprites(mark,72), petals=sprites(petal,54);
   const chips=instances(scene,new T.OctahedronGeometry(),new T.MeshBasicMaterial(),384);
   const lances=instances(scene,new T.OctahedronGeometry(),new T.MeshBasicMaterial(soft),128);
-  const fragments=instances(scene,new T.CylinderGeometry(.55,.78,.42,3,1,true,0,.88),
-    new T.MeshPhongMaterial({side:T.DoubleSide,shininess:46}),256);
+  const fragments=instances(scene,shard(),new T.MeshPhongMaterial({vertexColors:true,shininess:46}),256);
   const charm=sprites(paint(128,c=>{
     c.fillStyle="#fff3cd"; c.fillRect(-.48,-.92,.96,1.84);
     c.strokeStyle="#bd311c"; c.lineWidth=.065;c.strokeRect(-.4,-.82,.8,1.64);
@@ -264,6 +298,10 @@ export function effects(scene,glow,instances,imprint,reduced) {
   }
   function react(event,b) {
     switch(event.type) {
+      case "land":
+        scatter(event.bell,event.bell.heavy?26:5,"snow");
+        cue("land");
+        break;
       case "dash":
         if(!reduced.matches) tracks.push({type:"dash",x:b.x,y:b.y,z:b.z,angle:b.facing,t:0,life:.34});
         break;
@@ -273,6 +311,10 @@ export function effects(scene,glow,instances,imprint,reduced) {
         break;
       case "impact": {
         const c=event.cast;
+        if(c.kind==="fan") {
+          for(let j=0;j<3;j++) ripple(j?"crest":"fan",c,c.radius*(1.1-j*.14),.32+j*.045,.45+j*.12,.05-j*.04);
+          break;
+        }
         if (c.kind==="circle" || c.kind==="donut") ripple(c.kind,c,c.radius,.3,c.kind==="donut"?.82:.24);
         tracks.push({...c,type:c.kind,t:0,life:c.kind==="line"?.19:.3});
         break;
@@ -312,7 +354,8 @@ export function effects(scene,glow,instances,imprint,reduced) {
       const w=waves[i], k=(w.t+=dt)/w.life;
       if(k>=1) {remove(w.mesh); waves.splice(i,1); continue;}
       w.mesh.visible=true;
-      const radius=w.type==="cleave"?w.radius:w.type==="donut"?(2.4+(w.radius-2.4)*k)/.9:w.radius*(1-(1-k)**3);
+      const start=w.type==="skill"?.62:w.type==="three"?.5:w.type==="fan"||w.type==="crest"?.18:0;
+      const radius=w.type==="cleave"?w.radius:w.type==="donut"?(2.4+(w.radius-2.4)*k)/.9:w.radius*(1-(1-start)*(1-k)**3);
       w.mesh.scale.setScalar(radius*2);
       w.mesh.material.opacity=Math.min(1,(1-k)*1.75);
       if(w.type==="skill") {
@@ -371,8 +414,17 @@ export function effects(scene,glow,instances,imprint,reduced) {
           imprint(lances,e.x+dx*d*.5,.08,e.z+dz*d*.5,.18*w,.04,d*.5,0,e.angle,0,0x071a52);
           if(k<.78) scatter({x,z},4,"snow");
         }
-        for(let j=-4;j<=4;j++) {
-          const offset=e.width*j*.22, d=e.radius*.5;
+        if(!beam) {
+          const d=e.radius*Math.min(1,e.t/.15);
+          for(const side of [-1,1]){
+            const x=e.x+dx*d+dz*side*.42,z=e.z+dz*d-dx*side*.42;
+            scatter({x,z},3,"snow");
+            imprint(chips,x,.1,z,.036,.044,.58,.22,e.angle+side*.27,0,0xffcc53);
+          }
+        }
+        const lines=beam?4:1;
+        for(let j=-lines;j<=lines;j++) {
+          const offset=e.width*j*(beam?.22:.47), d=e.radius*.5;
           const x=e.x+dx*d+dz*offset,z=e.z+dz*d-dx*offset;
           const color=beam?(j?0x40dfff:0xf0ffff):(j?0xff522d:0xffdfa1);
           const height=beam?.7+.45*cos(j*4)+k*.35:.13+.07*cos(j*3);
@@ -386,13 +438,13 @@ export function effects(scene,glow,instances,imprint,reduced) {
       } else {
         const n=e.type==="donut"?24:14;
         for(let j=0;j<n;j++) {
-          const a=e.angle+(e.cos?Math.acos(e.cos)*(2*j/(n-1)-1):tau*j/n);
-          const r=e.type==="donut"?e.hole+(e.radius-e.hole)*k:e.cos?e.radius*(.14+.86*k):e.radius*.97;
+          const a=e.angle+tau*j/n;
+          const r=e.type==="donut"?e.hole+(e.radius-e.hole)*k:e.radius*.97;
           const x=e.x+sin(a)*r,z=e.z+cos(a)*r;
           const high=e.type==="donut";
           const s=high?.2*(1-k):.42*(1-k);
           face(halos,camera,x,high?.81:s,z,s*2,0,0xff6832,.74);
-          imprint(lances,x,high?.81:s,z,.085*w,s,e.cos?.92*w:.085*w,high?0:.6,a,0,0xffdc85);
+          imprint(lances,x,high?.81:s,z,.085*w,s,.085*w,high?0:.6,a,0,0xffdc85);
         }
       }
     }
@@ -401,19 +453,25 @@ export function effects(scene,glow,instances,imprint,reduced) {
       if(age<0) continue;
       if(age>=1) {broken.splice(i,1);continue;}
       for(let j=0;j<7;j++) {
-        const a=j*tau/7+e.x, r=.25+age*(1.32+j%3);
-        const y=.78+age*(3+j%4-10*age);
-        if(y>0) {
-          const s=e.scale*(.46+.08*(j%4));
-          imprint(fragments,e.x+sin(a)*r,y,e.z+cos(a)*r,s,s,s,age*7,a,age*4+j,j%3?0x317b75:0xf9b044);
-        }
+        const a=j*tau/7+e.x+e.z, v=3+j%4;
+        const fall=(v+Math.sqrt(v*v+4*10*.78))/20;
+        const bounce=Math.max(0,age-fall);
+        const flight=Math.min(age,fall+.22);
+        const r=.25+(flight-Math.min(.22,bounce)*.65)*(1.32+j%3);
+        const s=e.scale*(j%3?.22:.76)*Math.min(1,(1-age)*7);
+        const y=(bounce?Math.max(0,bounce*(2.2-10*bounce)):.78+age*(v-10*age));
+        if(!j && age>=fall && age-dt<fall) cue("chip");
+        const angle=flight*7;
+        const rest=T.MathUtils.smoothstep(bounce,0,.22);
+        imprint(fragments,e.x+sin(a)*r,y+s*(.32-.24*rest),e.z+cos(a)*r,s,s,s,
+          angle*(1-rest)+Math.PI*.5*rest,a,flight*4+j);
         const h=age*(2.5+j*.4);
         const x=e.x+r*.35*sin(a+h),z=e.z+r*.35*cos(a+h);
         imprint(chips,x,h+.52,z,.041,.105*(1-age),.04,0,a,.3,0xffe67a);
         face(halos,camera,x,h+.52,z,.28*(1-age),0,0xffad23);
       }
     }
-    if (b.boost || b.aiming) {
+    if (!b.cleared && (b.boost || b.aiming)) {
       sword.updateWorldMatrix(true,false);
       const p=new T.Vector3();
       for(let j=0;j<6;j++) {

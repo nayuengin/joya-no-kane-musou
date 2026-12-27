@@ -115,6 +115,7 @@ function hud() {
     buttons("beam").classList.toggle("hint",lesson.beam>b.ms && b.energy>=40);
   }
   $("#cutin").hidden=!b.move?.cost || b.move.age>=b.move.windup || b.cleared;
+  $("#field").classList.toggle("ringing",b.move?.name==="ult" && b.move.age<b.move.windup+.32 && !b.cleared);
   const danger=$("#danger");
   danger.hidden=!Number.isFinite(b.danger) || b.invincible>0 || b.cleared;
   danger.classList.toggle("now",b.danger<=.2);
@@ -162,10 +163,11 @@ function frame(now) {
   b.events.length=0;
   if (b.cleared && !victory) {
     victory=now+2300;
-    announce("百八煩悩　浄化","major",2100);
+    announce("百八煩悩　浄化","major",2600);
     animate($("#damage"),[{boxShadow:"inset 0 0 10vw #ffbe54",opacity:.75},{boxShadow:"inset 0 0 3vw #ffdc8b",opacity:0}],1000);
     cue("gong");
   }
+  if(victory && now>=victory-1700) $("#field").classList.add("sunrise");
   followCrowd(b,dt);
   view.frame(b,dt,camera.yaw,camera.pitch);
   $("#countdown").hidden=b.ms>=470;
@@ -219,7 +221,7 @@ function start() {
   countdown=2.4;
   $("#countdown").hidden=false;
   put("#countdown","参");
-  $("#field").classList.remove("cleared");
+  $("#field").classList.remove("cleared","sunrise");
   lesson={};
   try {
     if(localStorage.getItem("joya.tutorial")) lesson=null;

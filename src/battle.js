@@ -1,7 +1,7 @@
 import { arrivals, DUEL_DELAY, GOAL, REFILL, summarize, wave } from "./rules.js";
 
 export const arts = {
-  ult:  { title:"百八響", cost:100, duration:1.04, windup:.65, reach:36, damage:1080, arc:-1 },
+  ult:  { title:"百八響", cost:100, duration:1.04, windup:.5, reach:36, damage:1080, arc:-1 },
   beam: { title:"天破", cost:40, duration:.76, windup:.4, reach:36, damage:420, width:2.65 },
   heal: { title:"迎春", cost:60, duration:.56, windup:.3 },
 };
@@ -54,7 +54,7 @@ export class Battle {
   aim = Math.PI; aiming = false; target = null; danger = Infinity;
 
   constructor() {
-    for (const [x,z] of [[0,-4],[-3,-5],[4,-5],[-6,-1],[7,1],[3,7],[-7,5],[1,-10]]) {
+    for (const [x,z] of [[0,-4],[-1.5,-4.3],[1.6,-4.2],[-4,-2],[5,1],[3,7],[-7,5],[1,-10]]) {
       this.spawn(x,z);
     }
   }
@@ -62,12 +62,12 @@ export class Battle {
   get cleared() { return this.kills.length === GOAL; }
   record() { return { ms: this.ms, kills: this.kills }; }
 
-  spawn(x, z, kind = order[this.serial % order.length], heavy = false) {
+  spawn(x, z, kind = order[this.serial % order.length], heavy = false, drop = 0) {
     const id = ++this.serial;
     const speed = Math.min(6.3, 1.8 + this.wave * .33 + id % 5 * .15);
     const tier = Math.max(this.wave,1+Math.floor(this.kills.length/27));
-    const hp = (tier === 1 ? 42 : 50 + (Math.min(6,tier) - 2) * 16) * (heavy ? 3 : 1);
-    this.enemies.push({ x, z, id, kind, tint:patterns[kind].tint, heavy, hp, max:hp, speed, vx:0, vz:0,
+    const hp = id===GOAL ? 460 : (tier === 1 ? 42 : 98 + (Math.min(6,tier) - 2) * 16) * (heavy ? 3 : 1);
+    this.enemies.push({ x, z, id, kind, tint:patterns[kind].tint, heavy, drop, hp, max:hp, speed, vx:0, vz:0,
       angle:Math.atan2(this.x-x,this.z-z), stun:0, cast:null, impact:null, wait:0 });
   }
 
@@ -76,7 +76,7 @@ export class Battle {
     if (this.kills.length===GOAL-1) {
       if (this.ms-this.kills.at(-1)<DUEL_DELAY) return;
       const angle=Math.atan2(-this.x,-this.z);
-      this.spawn(this.x+Math.sin(angle)*5,this.z+Math.cos(angle)*5,"fan",true);
+      this.spawn(this.x+Math.sin(angle)*5,this.z+Math.cos(angle)*5,"fan",true,.4);
       this.events.push({type:"wave"});
       return;
     }
@@ -84,9 +84,14 @@ export class Battle {
       const count=arrivals(this.next,this.kills.length,this.enemies.length);
       this.next+=REFILL;
       for (let i=0;i<count;i++) {
+        const group=Math.floor(this.serial/5)*2.39996;
         const a=this.serial*2.39996;
+        const radius=5.5+this.serial%3*.9;
+        const spot={x:this.x+Math.sin(group)*radius+Math.sin(a)*1.5,
+          z:this.z+Math.cos(group)*radius+Math.cos(a)*1.5};
+        confine(spot,15);
         const heavy=(this.serial+1)%36===0;
-        this.spawn(Math.sin(a)*16,Math.cos(a)*16,heavy?"donut":undefined,heavy);
+        this.spawn(spot.x,spot.z,heavy?"donut":undefined,heavy,.4);
         if (heavy) this.events.push({type:"wave"});
       }
     }
@@ -97,6 +102,7 @@ export class Battle {
     this.target=null;
     let best=.93;
     for (const e of this.enemies) {
+      if(e.drop) continue;
       const direction=Math.atan2(e.x-this.x,e.z-this.z);
       const alignment=Math.cos(direction-angle)-distance(e,this)*.001;
       if (alignment>best && distance(e,this)<=moves.shot.reach) {
@@ -109,18 +115,21 @@ export class Battle {
 
   attack(name) {
     const move = moves[name];
+    let step=0;
     if (name==="beam" || name==="shot") this.facing=this.aim;
     else if (!move.cost) {
       let closest = move.reach + 1;
       for (const e of this.enemies) {
+        if(e.drop) continue;
         const d = distance(this,e);
         if (d < closest) {
           this.facing = Math.atan2(e.x - this.x, e.z - this.z);
           closest = d;
         }
       }
+      if(closest<move.reach+1 && closest<=4.5) step=Math.max(0,closest-1.72);
     }
-    this.move = { name, age:0, ...move };
+    this.move = { name, age:0, step, ...move };
     if (name === "skill") { this.cooldown = 6; this.invincible = .52; }
     if (move.cost) {
       this.energy-=move.cost;
@@ -132,12 +141,17 @@ export class Battle {
   hit(move,hits) {
     for (const e of hits) {
       const d=distance(e,this)||.001, push=move.damage>=100?13:2;
-      e.vx=(e.x-this.x)/d*push;
-      e.vz=(e.z-this.z)/d*push;
-      e.hp-=move.damage;
-      e.stun=.27;
-      e.cast=null;
-      e.impact=null;
+      // The last bell braces through hits, then exposes its core as it swings.
+      e.damage=e.id===GOAL && move.name!=="ult"
+        ? (e.exposed ? move.damage*2 : Math.min(88,move.damage)) : move.damage;
+      e.hp-=e.damage;
+      if(e.id!==GOAL){
+        e.vx=(e.x-this.x)/d*push;
+        e.vz=(e.z-this.z)/d*push;
+        e.stun=.27;
+        e.cast=null;
+        e.impact=null;
+      }
       if (e.hp<=0) this.kills.push(this.ms);
     }
     if (hits.length) {
@@ -171,6 +185,7 @@ export class Battle {
       return;
     }
     const hits = this.enemies.filter(e=>{
+      if(e.drop) return false;
       if (m.width) return inside({x:this.x,z:this.z,angle:this.facing,radius:m.reach,width:m.width},e);
       const dx=e.x-this.x, dz=e.z-this.z, d=distance(this,e);
       return d<=m.reach+(e.heavy?.6:0) &&
@@ -190,7 +205,7 @@ export class Battle {
       s.x+=Math.sin(s.angle)*step;
       s.z+=Math.cos(s.angle)*step;
       s.left-=step;
-      const target=this.enemies.find(e=>distance(e,s)<(e.heavy?1.04:.77));
+      const target=this.enemies.find(e=>!e.drop && distance(e,s)<(e.heavy?1.04:.77));
       if (target) this.hit(s.move,[target]);
       if (target || !s.left) this.shots.splice(i,1);
     }
@@ -255,7 +270,10 @@ export class Battle {
     if (this.sprint) { speed = 21; angle = this.facing; }
     if (m) {
       if (m.cost && m.name!=="heal") speed=0;
-      if (m.age < m.windup && m.reach < 5) { speed = 4.6; angle = this.facing; }
+      if (m.age < m.windup && (m.step || m.reach < 5)) {
+        speed = m.step ? m.step/m.windup*Math.min(1,(m.windup-m.age)/dt) : 4.6;
+        angle = this.facing;
+      }
       const before = m.age;
       m.age += dt;
       if (before < m.windup && m.age >= m.windup) this.strike(m);
@@ -273,14 +291,14 @@ export class Battle {
     }
     confine(this,14);
     const travel = Math.hypot(prevX - this.x, prevZ - this.z);
-    if (!this.sprint) this.stride += travel * 2.65;
+    if (!this.sprint) this.stride += travel * 1.6;
     this.running += (Math.min(1,travel / (dt * 5)) - this.running) * Math.min(1, dt * 19);
 
     this.updateShots(dt);
     if (this.echo) {
       const wave=this.echo;
-      wave.radius+=dt*100;
-      const hits=this.enemies.filter(e=>e.id<=wave.last && distance(e,wave)<=wave.radius);
+      wave.radius+=dt*40;
+      const hits=this.enemies.filter(e=>!e.drop && e.id<=wave.last && distance(e,wave)<=wave.radius);
       if (hits.length) this.hit(wave.move,hits);
       if (wave.radius>=wave.move.reach) this.echo=null;
     }
@@ -296,6 +314,14 @@ export class Battle {
     }
     this.danger=Infinity;
     for (const e of this.enemies) {
+      if(e.drop) {
+        e.drop=Math.max(0,e.drop-dt);
+        if(!e.drop) {
+          e.wait=.5;
+          this.events.push({type:"land",bell:e});
+        }
+        continue;
+      }
       e.x += e.vx * dt;
       e.z += e.vz * dt;
       e.vx *= Math.exp(-5 * dt);
@@ -324,6 +350,7 @@ export class Battle {
         if (cast.remaining<=0) {
           e.cast=null;
           e.impact={...cast,age:0};
+          if(e.id===GOAL) e.exposed=true;
           e.wait=e.kind==="circle"?.86:1.45;
           this.events.push({type:"impact",cast});
           if (inside(cast,this) && !this.invincible && this.y<.72) {
@@ -346,6 +373,7 @@ export class Battle {
           e.z += Math.cos(e.angle) * e.speed * dt;
         } else if (!e.wait && !this.castWait && casting<3 && !(unseen && e.offscreen)) {
           e.vx=e.vz=0;
+          if(e.id===GOAL) e.exposed=false;
           e.cast={...pattern,kind:e.kind,x:e.x,z:e.z,angle:e.angle,remaining:pattern.delay};
           if (e.kind==="line") {
             const dot=e.x*Math.sin(e.angle)+e.z*Math.cos(e.angle);
@@ -362,8 +390,10 @@ export class Battle {
     // Resolve only overlapping neighbours. A hard cap bounds the number of pairs.
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
+      if(e.drop) continue;
       for (let j = 0; j < i; j++) {
         const f = this.enemies[j], dx = f.x - e.x, dz = f.z - e.z;
+        if(f.drop) continue;
         const r = e.heavy || f.heavy ? 1.46 : 1.03, dd = dx * dx + dz * dz;
         if (dd >= r * r) continue;
         const force = (r / Math.sqrt(dd || .001) - 1) * .5;

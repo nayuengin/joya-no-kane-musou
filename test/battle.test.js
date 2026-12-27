@@ -223,3 +223,51 @@ test("turning away from two warnings lets the earlier one finish first",()=>{
   advance(b,.35);
   assert.ok(first.impact && second.cast.remaining<remaining);
 });
+
+test("reinforcements show their landing position and leave half a second to react",()=>{
+  const b=new Battle();
+  advance(b,1.05);
+  const bell=b.enemies.find(e=>e.id===9);
+  assert.ok(bell.drop>0);
+  b.castWait=0;
+  b.x=bell.x; b.z=bell.z;
+  advance(b,.4);
+  assert.ok(!bell.drop && !bell.cast && bell.wait>.4);
+});
+
+test("following the nearest bell rewards crowd attacks and different finishers",()=>{
+  const times={};
+  for(const style of ["stand","skill","beam","heal","ult","dodge"]){
+    const b=new Battle();
+    let frames=0,near=0,empty=0,hits=0,swings=0,brace=false;
+    const distance=e=>Math.hypot(e.x-b.x,e.z-b.z);
+    while(!b.cleared && b.active<60){
+      const e=b.enemies.reduce((a,c)=>!a||distance(c)<distance(a)?c:a,null);
+      const chase=style!=="stand" && e;
+      b.update(1/120,{
+        attack:true,skill:style!=="stand",x:chase?e.x-b.x:0,z:chase?e.z-b.z:0,
+        aim:e?Math.atan2(e.x-b.x,e.z-b.z):0,beam:style==="beam" && b.energy>=40,
+        heal:style==="heal",ult:style==="ult"||style==="dodge",dash:style==="dodge" && b.danger<=.18,
+      });
+      b.hp=100;
+      if(b.kills.length===107 && b.enemies[0]?.cast) brace=true;
+      if(style==="skill"){
+        frames++;
+        near+=b.enemies.filter(t=>!t.drop && distance(t)<=5).length;
+        if(!b.enemies.some(t=>!t.drop && distance(t)<=4.4)) empty++;
+        for(const event of b.events) if(event.type==="slash" && ["one","two","three"].includes(event.move.name)){
+          swings++; hits+=event.hits.length;
+        }
+      }
+      b.events.length=0;
+    }
+    assert.ok(b.cleared && verify(b.record()),style);
+    assert.ok(brace,style);
+    const duel=b.kills[107]-b.kills[106];
+    assert.ok(duel>=2500 && duel<=4000,`${style} duel ${duel} ms`);
+    if(style==="skill") assert.ok(near/frames>=3 && empty/frames<=.25 && hits/swings>=2);
+    times[style]=b.active;
+  }
+  assert.ok(times.stand-Math.min(times.skill,times.beam,times.ult,times.dodge)>=8);
+  for(const art of ["beam","heal","ult"]) assert.ok(times[art]<times.skill,art);
+});

@@ -104,7 +104,7 @@ export function halo() {
 }
 
 export function stage(scene,glow) {
-  scene.background = new T.Color(0x829ddd);
+  scene.background = new T.Color(0x070e37);
   scene.fog = new T.FogExp2(0x829ddd,.021);
   const light = new T.DirectionalLight(0xffefdf,2.05);
   light.position.set(-6,10,5);
@@ -148,6 +148,7 @@ export function stage(scene,glow) {
           diffuseColor.rgb=mix(texture2D(neighbor,other).rgb,diffuseColor.rgb,smoothstep(0.,.08,edge));
         }`).replace("#include <opaque_fragment>",`
         outgoingLight=mix(vec3(.219,.328,.72),outgoingLight,smoothstep(.0,.25,vMapUv.y));
+        outgoingLight=mix(outgoingLight,vec3(.00212,.00439,.0382),smoothstep(.88,1.,vMapUv.y));
         #include <opaque_fragment>`);
     };
     const backdrop = new T.Mesh(half,material);
@@ -156,17 +157,34 @@ export function stage(scene,glow) {
   }
   sky.rotation.y=-.31;
   scene.add(sky);
-  const mist=new T.Mesh(new T.CircleGeometry(60,64),new T.MeshBasicMaterial({
-    fog:false,map:texture(768,(c,s)=>{
+  const mist=new T.Mesh(new T.CircleGeometry(60,64),landscape(texture(1536,(c,s)=>{
       c.fillStyle="#829ddd";c.fillRect(0,0,s,s);
       for(let j=0;j<620;j++){
         const a=j*2.4,r=s*.4*Math.sqrt(Math.random()),x=s*.5+r*Math.sin(a),y=s*.5+r*Math.cos(a);
-        const cloud=c.createRadialGradient(x,y,0,x,y,48);
-        cloud.addColorStop(0,j%3?"#cedeff48":"#334c9448");cloud.addColorStop(1,"#829ddd00");
-        c.fillStyle=cloud;c.fillRect(x-48,y-48,96,96);
+        const cloud=c.createRadialGradient(x,y,0,x,y,92);
+        cloud.addColorStop(0,j%3?"#cedeff58":"#334c9470");cloud.addColorStop(1,"#829ddd00");
+        c.fillStyle=cloud;c.fillRect(x-92,y-92,184,184);
       }
-    })
-  }));
+      c.translate(s/2,s/2);
+      for(let row=0;row<13;row++){
+        for(let j=0;j<88;j++){
+          c.rotate(tau/88);
+          c.save();
+          c.translate(0,610-row*37+12*Math.sin(j*3+row));
+          c.scale(.6+.4*Math.random(),1);
+          for(let k=0;k<4;k++){
+            const w=20-k*4;
+            c.fillStyle="#20356596";
+            c.beginPath(); c.moveTo(-w,0); c.lineTo(0,31); c.lineTo(w,0); c.fill();
+            c.fillStyle="#e7efffbb";
+            c.beginPath(); c.moveTo(-w,3); c.lineTo(0,31); c.lineTo(w*.6,6); c.lineTo(-3,12); c.fill();
+            c.translate(0,10);
+          }
+          c.restore();
+        }
+        c.rotate(.035);
+      }
+    }),{fog:false}));
   mist.rotation.x=-Math.PI/2;
   mist.position.y=-17.36;
   sky.add(mist);
@@ -214,14 +232,16 @@ export function stage(scene,glow) {
   scene.add(snow);
 
   const morning=new T.Color(0xffb789);
-  return (dt,cam,finale,slow)=>{
+  const ray=new T.Vector3(), delta=new T.Vector3();
+  return (dt,cam,finale,slow,hero,falling)=>{
     sky.position.copy(cam.position);
+    mist.rotation.z+=dt*.008;
     washed.value=slow?.81:0;
     const dawn = T.MathUtils.smoothstep(finale,.18,1.42);
     sunrise.value=dawn;
     sun.visible=finale>0;
     sun.material.opacity=dawn;
-    sun.position.set(cam.aspect<.87?0:-5,3+dawn*6,-36).applyQuaternion(cam.quaternion).add(cam.position);
+    sun.position.set(-5,3+dawn*(cam.aspect<.87?14:6),-36).applyQuaternion(cam.quaternion).add(cam.position);
     scene.fog.color.set(0x829ddd).lerp(morning,dawn);
     for(const half of sky.children) half.material.color.setRGB(1+dawn*.64,1-dawn*.14,1-dawn*.24);
     light.color.setRGB(1+dawn*.65,.9-dawn*.08,.81-dawn*.21);
@@ -231,6 +251,13 @@ export function stage(scene,glow) {
     }
     geometry.attributes.position.needsUpdate=true;
     snow.rotation.y+=dt*.014;
-    for(const post of posts) post.visible = post.position.distanceToSquared(cam.position)>31;
+    warm.opacity=falling?.08:.72;
+    const length=ray.subVectors(hero,cam.position).setY(0).length();
+    ray.normalize();
+    for(const post of posts) {
+      delta.subVectors(post.position,cam.position).setY(0);
+      const depth=delta.dot(ray);
+      post.visible=delta.lengthSq()>31 && (depth<0 || depth>length || Math.abs(delta.x*ray.z-delta.z*ray.x)>3);
+    }
   };
 }

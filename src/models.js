@@ -108,9 +108,10 @@ export function swordsman() {
   });
   part(hair,({ell,sweep})=>{
     ell(gold,0,.017,-.023,.069,.061,.057);
-    for (let k=-3;k<=3;k++) {
-      sweep(k%2 ? snow : 0xd8dff7,[[0,.04,-.04,.034],[k*.025,.118+k*.012,-.149,.061],
-        [k*.055,.08+k*.011,-.26,.044],[k*.074,.01+k*.024,-.356,.021],[k*.066,-.079+k*.03,-.39,.001]]);
+    for (const [x,y,z,r] of [[-.21,.03,-.34,.053],[-.14,-.12,-.41,.07],[.01,-.18,-.47,.078],
+      [.22,-.06,-.39,.058],[.14,.04,-.48,.071],[-.05,.12,-.4,.056]]) {
+      sweep(y<0?0xd8dff7:snow,[[0,.04,-.04,.042],[x*.3,.105+y*.22,-.15,r],
+        [x*.68,.11+y*.44,z*.63,r*.88],[x*.95,.06+y*.8,z*.86,r*.46],[x,y,z,.001]]);
     }
     for (const i of sides) sweep(gold,[[0,.05,0,.009],[i*.08,-.06,-.12,.009],[i*.095,-.21,-.16,.005]]);
   });
@@ -122,16 +123,19 @@ export function swordsman() {
       ell(i>0?snow:ink,0,0,0,.089,.095,.094);
       cone(i>0?snow:ink,0,-.15,0,.085,i>0?.14:.073,.32);
     });
-    part(hand,({cone,ell,box})=>{
-      cone(i>0?snow:dark,0,-.117,0,i>0?.132:.063,i>0?.18:.05,.264,0,i>0?6:12);
+    part(hand,({cone,ell,box,lathe})=>{
       if (i>0) {
-        cone(gold,0,-.233,0,.179,.182,.018,0,6);
+        lathe(snow,[[.18,-.254],[.17,-.19],[.136,-.07],[.132,.015]]);
+        lathe(navy,[[.12,0],[.13,-.115],[.164,-.254]]);
+        lathe(gold,[[.164,-.24],[.164,-.255],[.182,-.255],[.181,-.23],[.176,-.23]]);
+        cone(ink,0,-.137,0,.057,.046,.21);
         box(gold,.003,-.139,-.145,.012,.15,.012,-.51,0,-.12);
         for (let k=0;k<5;k++) ell(gold,.025+.026*Math.sin(k*1.257),-.16+.026*Math.cos(k*1.257),-.153,.014,.014,.009,0,8);
       } else {
+        cone(dark,0,-.117,0,.063,.05,.264,0,12);
         for (const y of [-.02,-.2]) cone(gold,0,y,0,.068,.069,.018);
       }
-      ell(ink,0,-.265,0,.054,.075,.067);
+      ell(ink,0,i>0?-.232:-.265,0,.054,.075,.067);
     });
     part(leg,({cone,sweep})=>{
       cone(navy,0,-.193,0,.116,.166,.493,0,12,1.14);
@@ -160,7 +164,10 @@ export function swordsman() {
     const tails = [];
     for (let k=0; k<6; k++) {
       const joint = k ? group(tails[k-1],0,0,-.14) : ribbon;
-      part(joint,({box})=>box(red,0,0,-.07,.084,.014,.154));
+      part(joint,({box})=>{
+        box(red,0,0,-.07,.103,.014,.155);
+        box(gold,.044,0,-.07,.007,.016,.154);
+      });
       joint.rotation.z = i*.94;
       joint.rotation.x = k ? 0 : -.35;
       tails.push(joint);
@@ -176,13 +183,18 @@ export function swordsman() {
     ell(gold,0,0,.14,.094,.076,.018);
     for (let i=0;i<6;i++) box(gold,0,0,-.13+i*.045,.04,.04,.012,.36);
   });
-  const blade=part(sword,({box})=>{
+  const blade=part(sword,({box,sweep})=>{
     for (let k=0;k<9;k++) {
       const t=k/8, y=t*t*.064, z=.18+.085*k;
       box(0x168fe5,0,y,z,.025,.057-.026*t**4,.09,0,0,-.18*t);
       box(0x9dffff,0,y-.011,z,.028,.032-.02*t**4,.092,0,0,-.18*t);
       box(snow,0,y-.024,z,.03,.009,.092,0,0,-.18*t);
+      box(0xffb45a,0,y+.02,z,.028,.009,.09,0,0,-.18*t);
     }
+    for(const i of sides) sweep(snow,Array.from({length:26},(_,j)=>{
+      const t=j/25;
+      return [i*.014,t*t*.067-.008+.006*Math.sin(j*1.5),.15+.73*t,.004];
+    }),5);
   });
   sword.rotation.x = 1.15;
   for(const node of [chest,head,hair,...limbs.flatMap(l=>[l.leg,l.shin,l.hand,l.arm])]) {
@@ -193,8 +205,9 @@ export function swordsman() {
 
 export function bell(kind) {
   const root = group();
+  const metal=kind==="fan"?0xba5232:bronze;
   part(root,({lathe,ell,cone,ring,sweep})=>{
-    lathe(bronze,[[.56,.31],[.63,.32],[.598,.54],[.51,.72],[.76,.765],[.687,.923],
+    lathe(metal,[[.56,.31],[.63,.32],[.598,.54],[.51,.72],[.76,.765],[.687,.923],
       [.592,1.3],[.526,1.74],[.497,1.88],[.419,2],[.282,2.064],[0,2.088]]);
     for (const [y,r,h] of [[.322,.643,.06],[.764,.776,.109],[.911,.712,.035],[1.71,.55,.048],[2.016,.393,.025]]) {
       lathe(gold,[[r-.055,y-.009],[r,y],[r-h*.4,y+h],[r-.06,y+h]],20);
@@ -205,8 +218,11 @@ export function bell(kind) {
       ring(amber,0,1.03,0,1.24,.032,Math.PI/2);
       for(const i of sides) cone(gold,i*.85,1.02,0,.065,.065,.59,Math.PI/2,6);
     }
-    if(kind==="fan") lathe(bronze,[[.67,.76],[1.18,.32],[1.19,.25],[1.09,.22],[.65,.65]],24,.82);
-    if(kind==="fan") ring(gold,0,.28,0,1.16,.055,Math.PI/2);
+    if(kind==="fan") {
+      lathe(metal,[[.65,.65],[1.09,.22],[1.19,.25],[1.18,.32],[.67,.76]],24,.82);
+      lathe(metal,[[1.09,.22],[1.2,.25],[1.19,.34],[1.05,.45],[.94,.43],[1.09,.22]]);
+      ring(gold,0,.28,0,1.16,.055,Math.PI/2);
+    }
     for (const [y,r,num] of [[1.835,.511,12],[1.947,.457,10]]) {
       for (let j=0;j<num;j++) ell(gold,r*Math.sin(j*6.283/num),y,r*Math.cos(j*6.283/num),.048,.048,.048,0,6);
     }
@@ -217,14 +233,25 @@ export function bell(kind) {
     ell(dark,0,1.09,.635,.225,.158,.044);
     for (let k=-2;k<=2;k++) ell(gold,.081*k,1.141-k*k*.022,.683-.016*Math.abs(k),.051,.119,.02,-k*.61,8);
     ell(0xab4b21,0,1.083,.7,.041,.037,.018);
-    ell(0x5c1324,0,.627,.27,.562,.196,.412);
-    ell(red,0,.577,.371,.504,.125,.309);
+    const suspended=kind==="shrine";
+    if(suspended) {
+      lathe(metal,[[.62,.28],[.82,.29],[.81,.4],[.68,.55],[.68,.76]]);
+      lathe(gold,[[.82,.3],[.84,.32],[.84,.36],[.8,.38]]);
+      for(let j=0;j<16;j++){
+        const a=j*Math.PI/8;
+        ell(gold,.688*Math.sin(a),.58,.688*Math.cos(a),.037,.099,.037);
+      }
+    } else {
+      ell(0x5c1324,0,.627,.27,.562,.196,.412);
+      ell(red,0,.577,.371,.504,.125,.309);
+    }
     for (const i of sides) {
       if(kind==="line") sweep(gold,[[i*.35,1.94,0,.14],[i*.49,2.15,.21,.13],[i*.53,2.41,.52,.089],[i*.46,2.64,1.04,.006]]);
       else sweep(gold,[[i*.373,1.934,0,.114],[i*.529,1.99,0,.137],[i*.599,2.122,0,.091],
         [i*.567,2.229,0,.054],[i*.47,2.33,0,.004]]);
       sweep(gold,[[0,1.546,.649,.036],[i*.19,1.596,.608,.045],[i*.35,1.73,.44,.012]]);
       sweep(gold,[[i*.286,.955,.646,.025],[i*.433,1.01,.537,.022],[i*.492,1.124,.431,.023],[i*.574,1.06,.357,.02]]);
+      if(suspended) continue;
       ell(ink,i*.73,.55,0,.107,.293,.11,i*.48,8);
       ell(dark,i*.823,.348,0,.136,.156,.152,0,8);
       cone(gold,i*.789,.471,0,.14,.135,.072,i*.41,8);
@@ -282,7 +309,7 @@ export function lantern() {
   return root;
 }
 
-export function pose(model,b,dt) {
+export function pose(model,b,dt,finale=0) {
   const { root, hips, chest, head, hair, sword, blade, limbs } = model;
   const { sin, cos } = Math;
   const motion = b.move, t = b.elapsed, air = Math.min(1,b.y*4);
@@ -296,26 +323,30 @@ export function pose(model,b,dt) {
   const overhead = motion?.name==="three";
   const charge = motion?.cost ? Math.sin(Math.PI*Math.min(1,motion.age/motion.windup)) : 0;
   const sink = overhead ? Math.sin(Math.PI*T.MathUtils.smoothstep(offset,-.17,-.02)) : charge;
+  const cut = motion?.name==="one" || motion?.name==="two";
   const sweep = amount * (thrust ? .34-strike*.64 : raise ? .2+.38*charge : side * (strike*2-1)*(overhead?.24:1));
   const spin = motion?.name==="skill" ? Math.PI*2*T.MathUtils.smoothstep(offset,-.215,0) : 0;
   const hurt = b.recoil ? Math.sin(Math.PI*(b.recoil/.25)**2) : 0;
   const kneel=b.kneel?hurt:0;
   const away = (b.away??0)-root.rotation.y;
   const dash = Math.max(0,Math.min(1,(.78-b.dashWait)*28,(b.dashWait-.5)*10));
-  const running = b.running*(1-dash);
+  const plant=motion?.step ? T.MathUtils.smoothstep(Math.abs(offset),0,.1) : 1;
+  const running = b.running*(1-dash)*plant;
   root.position.set(b.x,b.y,b.z);
   const turn = b.facing - root.rotation.y;
   root.rotation.y += Math.atan2(sin(turn),cos(turn)) * (motion?.contact ? 1 : 1-Math.exp(-dt*(motion?48:19)));
   hips.position.y = .85 + .014*sin(3*t) + running*(.045*Math.abs(cos(b.stride))-.069) - dash*.16 - amount*.055 - sink*.15 - hurt*(b.kneel?.34:.15);
-  hips.rotation.y = -.09*sin(b.stride)*running + spin;
+  hips.rotation.y = -.09*sin(b.stride)*running + spin + (cut?.23*side*amount:0);
   chest.rotation.set(.085 + running*.25 + dash*.68 + amount*(raise?-.18:.13), sweep*1.03 + .17*sin(b.stride)*running, -.12*sweep-.23*dash);
   chest.rotation.x+=.33*sink+.99*(hurt-kneel)*cos(away)+.82*kneel;
   chest.rotation.z-=.99*hurt*sin(away);
+  if(cut) chest.rotation.y-=side*.48*amount;
   head.rotation.set(-chest.rotation.x*.59,-chest.rotation.y*.55,.042*sin(t*1.9));
   hair.rotation.set(.13*sin(t*6)+.1*running,-.16*sin(5*t),.12*cos(t*4));
   for(const {i,arm,hand,leg,shin,tails} of limbs) {
     const gait = sin(b.stride)*i*running;
-    leg.rotation.x = -gait*.74 - .18*running - air*(i===1?.97:-.22)*(1-dash) - dash*i*.91 - i*.34*amount;
+    // Lengthen the swing at the ends without speeding up the planted foot.
+    leg.rotation.x = -gait*(.74+.32*gait**4) - .18*running - air*(i===1?.97:-.22)*(1-dash) - dash*i*.91 - i*.34*amount;
     leg.rotation.z = i*(.13 + .13*amount);
     shin.rotation.x = running*(.19+Math.max(0,cos(b.stride)*i)*1.07)+air*.71*(1-dash) + dash*(i>0?.95:.06) + amount*.17;
     leg.rotation.x-=sink*.63+.23*hurt+kneel*(i===1?1.26:-.43);
@@ -325,7 +356,7 @@ export function pose(model,b,dt) {
     arm.rotation.z = i*(.245+.12*running+.06*sin(t*3)+.43*air+.54*amount);
     arm.rotation.z+=i*1.04*(hurt-kneel);
     arm.rotation.x-=hurt*.86-kneel*(i===1?1.4:.3);
-    if(i<0) arm.rotation.x+=raise?charge*.9:overhead?amount*(strike*2.1-1.2):0;
+    if(i<0) arm.rotation.x+=raise?charge*.9:overhead?amount*(strike*2.1-1.2):cut?.44*side*amount:0;
     hand.rotation.x = -.12 - running*.32 - amount*.29;
     for(let k=0;k<tails.length;k++) {
       const joint=tails[k];
@@ -339,9 +370,10 @@ export function pose(model,b,dt) {
   blade.position.z=0;
   if (motion && !raise && !thrust) {
     // Extend only the luminous edge, keeping the guard in the hand.
-    const weight=1-T.MathUtils.smoothstep(Math.abs(offset),.009,overhead?.044:.094);
-    const reach=motion.contact ?? Math.min(3,motion.reach);
-    const point=new T.Vector3(0,1.02,reach);
+    const weight=cut?amount:1-T.MathUtils.smoothstep(Math.abs(offset),.009,overhead?.044:.094);
+    const reach=motion.contact ?? (motion.step?1.72:Math.min(3,motion.reach));
+    const arc=cut?side*(strike-.5)*2.8:0;
+    const point=new T.Vector3(sin(arc)*reach,cut?1.02-.27*side:1.02,cos(arc)*reach);
     if(overhead && offset<0) {
       const raised=new T.Vector3(0,3.4,.6);
       root.localToWorld(raised);
@@ -352,9 +384,37 @@ export function pose(model,b,dt) {
     sword.parent.worldToLocal(point).sub(sword.position);
     const length=point.length();
     sword.quaternion.slerp(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,0,1),point.normalize()),weight);
-    blade.scale.z+=weight*(Math.max(1,(length-.14)/.76)-1);
-    blade.scale.x=blade.scale.y=1+1.6*weight;
+    blade.scale.z+=weight*T.MathUtils.clamp((length-.9)/.76,0,.5);
+    blade.scale.x=blade.scale.y=1+.45*weight;
     blade.position.z=.14*(1-blade.scale.z);
+  }
+  if(finale>0) {
+    const k=T.MathUtils.smoothstep(finale,0,.4);
+    const settle=(node,x,y,z)=>node.rotation.set(
+      node.rotation.x*(1-k)+x*k,node.rotation.y*(1-k)+y*k,node.rotation.z*(1-k)+z*k);
+    root.position.y*=1-k;
+    root.rotation.y+=Math.atan2(sin(b.facing-root.rotation.y),cos(b.facing-root.rotation.y))*k;
+    hips.position.y=hips.position.y*(1-k)+.79*k;
+    settle(hips,0,0,0);
+    settle(chest,.08+.027*sin(finale*4),-.23,-.05);
+    settle(head,-.12,.33+.035*cos(finale*3),.045);
+    settle(hair,.26+.19*sin(finale*6),-.53+.22*cos(finale*4),.15*sin(finale*5));
+    for(const {i,arm,hand,leg,shin,tails} of limbs) {
+      settle(leg,-.22+i*.18,0,i*.26);
+      settle(shin,.44,0,0);
+      settle(arm,i<0?-.78:.51,0,i*(i<0?.76:.48));
+      settle(hand,i<0?-.38:-.28,0,0);
+      tails.forEach((joint,j)=>{
+        const wind=finale*5-j*.88+i*.58;
+        settle(joint,(j?.03:.22)+.18*sin(wind),j?.11*cos(wind):-.96-i*.29,
+          j?.12*sin(wind):i*.87);
+      });
+    }
+    const tip=root.localToWorld(new T.Vector3(-1.32,.42,.68));
+    sword.parent.worldToLocal(tip).sub(sword.position);
+    sword.quaternion.slerp(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,0,1),tip.normalize()),k);
+    blade.scale.lerp(new T.Vector3(1,1,1),k);
+    blade.position.z*=1-k;
   }
 }
 
@@ -365,6 +425,7 @@ export function bellPose(e,time) {
   const bounce=Math.sin(time*7+e.id);
   let x=e.x,z=e.z,y=.05+Math.abs(bounce)*.16+e.stun;
   let pitch=e.stun*1.83,yaw=e.angle,roll=bounce*.09,stretch=1;
+  if(e.drop) y=6*(1-(1-e.drop/.4)**2);
   if (cast || e.impact) {
     y=.05;
     roll=0;

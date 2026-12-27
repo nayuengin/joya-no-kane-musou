@@ -51,13 +51,16 @@ export function telegraphs(scene) {
         float fade=1.-max(0.,fill-1.);
         float hot=smoothstep(.68,.98,fill);
         float band=max(border,rail*marks);
-        float a=.22+(.14+.13*hot)*step(d,sweep)+.83*band+.42*rim;
-        vec3 base=vec3(.94,.034,.008);
+        float a=.52+(.12+.11*hot)*step(d,sweep)+.6*band+.42*rim;
+        vec3 base=vec3(.62,.044,.006);
         vec3 light=progress<0.?vec3(.3,.94,1.):vec3(1.,.16+.22*hot,.025);
         vec3 col=mix(base,light,band);
         col=mix(vec3(.12,.003,.006),col,smoothstep(.0,.045,edge));
         col=mix(col,vec3(1.,.94,.76),max(.42*rim,border*max(fired,hot*.64)));
-        gl_FragColor=vec4(col,min(a,1.)*fade*priority);
+        // Precompose the ink underlay so the blue floor can't tint the wash purple.
+        float cover=mix(.48,1.,priority);
+        float wash=mix(1.,band,smoothstep(1.,1.4,fill));
+        gl_FragColor=vec4(col*priority,min(a+.16,1.)*fade*cover*wash);
         #include <colorspace_fragment>
       }`
   });

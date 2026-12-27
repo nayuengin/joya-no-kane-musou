@@ -64,7 +64,7 @@ export function createView(canvas) {
   const flying=[], words=[], warnings=[];
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
   const vfx=effects(scene,glow,instances,imprint,reduced);
-  let kick=0, flash=0, previous, ghost, distance, finale;
+  let kick=0, flash=0, previous, ghost, distance, finale, chime;
   function warning(index,x,y,remaining) {
     if (!warnings[index]) {
       const fang=document.createElement("i");
@@ -90,7 +90,7 @@ export function createView(canvas) {
     batch.count++;
   }
   function glyph(x,y,z,value,type) {
-    if(type==="soul" && words.filter(w=>w.type==="soul").length>=3) return;
+    if(type==="soul" && words.filter(w=>w.type==="soul").length>=5) return;
     const point=new T.Vector3(x,y,z).project(camera);
     if(point.z>1 || Math.abs(point.x)>1.1 || Math.abs(point.y)>1.1) return;
     if(type!=="soul") {
@@ -119,13 +119,14 @@ export function createView(canvas) {
     }
     if (event.type==="impact") zones.impact(event.cast);
     if (event.type==="hurt" || event.type==="echo") kick=.14;
+    if (event.type==="land" && event.bell.heavy) kick=.21;
     if (event.type!=="slash") return;
     const {move,hits}=event;
     const beam=move.name==="beam", shot=move.name==="shot";
     const area=move.arc===-1;
     if (hits.length) { kick=shot?.03:area?.14:.074; flash=shot?.03:area?.1:.055; }
     hits.forEach((e,i)=>{
-      if (i<10 && move.name!=="ult") glyph(e.x,1.8,e.z,move.damage,area||beam?"critical":"hit");
+      if (e.hp>0 && i<10 && move.name!=="ult") glyph(e.x,1.8,e.z,e.damage,area||beam?"critical":"hit");
       if (e.hp<=0) {
         flying.push({...e,age:0});
         if(e.delusion) glyph(e.x,1.1,e.z,e.delusion,"soul");
@@ -145,58 +146,61 @@ export function createView(canvas) {
       zones.clear();
       kick=flash=0;
       finale=0;
+      chime=null;
       previous=b;
       resize();
       distance=camera.aspect<.87?10:8.1;
     }
     const cutIn=b.move?.name==="ult" && b.move.age<b.move.windup;
-    pose(hero,b,dt);
     if(b.cleared) {
       finale+=dt;
       if(finale<.6) dt*=.2;
     }
+    pose(hero,b,dt,finale);
     const crowd=Math.min(1,b.enemies.length/22);
     const targetDistance=camera.aspect<.87?10+crowd*3:8.1+crowd*2.3;
     distance+=(targetDistance-distance)*(1-Math.exp(-dt*3));
-    let zoom=reduced.matches?0:b.sprint*2.4;
+    let zoom=reduced.matches||finale?0:b.sprint*2.4;
     let lift=.18;
-    if (!reduced.matches && b.move?.name==="ult" && !b.cleared) {
-      const k=T.MathUtils.smoothstep(b.move.age,0,.52)*(1-T.MathUtils.smoothstep(b.move.age,.65,1.04));
-      yaw+=k*2.32;
-      pitch+=(.13-pitch)*k;
-      zoom+=k*.7;
-      lift+=1.44*k;
+    if (!reduced.matches && !finale && b.move?.name==="ult" && b.move!==chime?.move) {
+      chime={move:b.move,yaw,hit:b.elapsed-b.move.age+b.move.windup};
     }
+    if(chime) {
+      const t=b.elapsed+finale-chime.hit;
+      const rise=T.MathUtils.smoothstep(t,-chime.move.windup,-.02);
+      const pull=T.MathUtils.smoothstep(t,.1,.48);
+      const k=rise*(1-T.MathUtils.smoothstep(t,.93,1.35))*(1-T.MathUtils.smoothstep(finale,.12,.6));
+      const turn=chime.yaw-yaw;
+      yaw+=k*(Math.atan2(sin(turn),cos(turn))+.64);
+      pitch+=(.08+.32*pull-pitch)*k;
+      zoom+=(10.5+pull*2-distance)*k;
+      lift+=3.62*k*(1-pull);
+      if(t>=1.35 || finale>=.6) chime=null;
+    }
+    const result=T.MathUtils.smoothstep(finale,.6,1.67);
+    const portrait=camera.aspect<.87;
     if(finale>.6) {
-      const k=T.MathUtils.smoothstep(finale,.6,1.67);
-      const portrait=camera.aspect<.87;
-      pitch+=(.11-pitch)*k;
-      zoom+=(4.2-distance)*k;
-      const turn=b.facing+.45-yaw;
-      yaw+=Math.atan2(sin(turn),cos(turn))*k;
-      hero.hips.rotation.y*=1-k;
-      hero.hips.position.y+=(.83-hero.hips.position.y)*k;
-      hero.chest.rotation.y+=(-.36-hero.chest.rotation.y)*k;
-      hero.limbs[0].arm.rotation.x+=(-.59-hero.limbs[0].arm.rotation.x)*k;
-      hero.sword.rotation.set(.38,-1.1,-.35);
-      hero.blade.scale.setScalar(1);
-      hero.blade.position.z=0;
-      lift+=k*(portrait?-1.02:.08);
+      pitch+=(.11-pitch)*result;
+      zoom+=((portrait?4.8:3.32)-distance)*result;
+      const turn=b.facing+.36-yaw;
+      yaw+=Math.atan2(sin(turn),cos(turn))*result;
+      lift+=result*(portrait?-1.45:-.15);
     }
     const follow=1-Math.exp(-dt*13);
-    look.x+=(b.x-look.x)*follow;
-    look.z+=(b.z-look.z)*follow;
-    look.y+=(1.07+b.y*.58-look.y)*follow;
+    const edge=1-.1*T.MathUtils.smoothstep(Math.hypot(b.x,b.z),10,14)*(1-result);
+    look.x+=(b.x*edge-look.x)*follow;
+    look.z+=(b.z*edge-look.z)*follow;
+    look.y+=(1.07+hero.root.position.y*.58-look.y)*follow;
     const shake=reduced.matches?0:kick;
     kick=Math.max(0,kick-dt*.96);
     flash=Math.max(0,flash-dt);
     const h=(distance+zoom)*cos(pitch);
     camera.position.set(look.x+sin(yaw)*h+shake*sin(performance.now()*.091),
       look.y+(distance+zoom)*sin(pitch)+shake*cos(performance.now()*.082),look.z+cos(yaw)*h);
-    const offset=camera.aspect<.87?0:1.28*T.MathUtils.smoothstep(finale,.6,1.67);
+    const offset=portrait?0:Math.min(.92,.46*camera.aspect)*result;
     camera.lookAt(look.x+offset*cos(yaw),look.y+lift,look.z-offset*sin(yaw));
     camera.updateMatrixWorld();
-    environment(dt*(b.slow?.2:1),camera,finale,b.slow);
+    environment(dt*(b.slow?.2:1),camera,finale,b.slow,hero.root.position,b.enemies[0]?.drop && b.enemies[0].heavy);
     for(const batch of batches) batch.count=0;
     zones.frame(b,dt);
     if(ghost) {
@@ -274,16 +278,36 @@ export function createView(canvas) {
       drawBell(e,{x:e.x+jitter,y:k*.24,z:e.z,pitch:-k*.54,yaw:e.angle,roll:k*.32,
         stretch:1-.45*sin(k*Math.PI),glow:1},e.heavy?1.14:.72);
     }
-    let soul=0;
-    for(let i=words.length-1;i>=0;i--) {
+    const labels=[];
+    const {clientWidth:width,clientHeight:height}=canvas;
+    const font=T.MathUtils.clamp(Math.min(width*.021,height*.038),20,36);
+    words.sort((a,b)=>Number(a.type!=="soul")-Number(b.type!=="soul"));
+    for(let i=0;i<words.length;i++) {
       const w=words[i];
       w.t-=dt;
       const name=w.type==="soul";
-      if (w.t<0 || (b.cleared && !name)) { w.node.remove(); words.splice(i,1);continue; }
+      if (w.t<0 || (b.cleared && !name)) { w.node.remove(); words.splice(i--,1);continue; }
       project.set(w.x,w.y+(name?(1.08-w.t)*2.35:.85-w.t),w.z).project(camera);
-      const shift=name?soul++*37:0;
-      w.node.style.transform=`translate(-50%,-50%) translate(${(1+project.x)*50}vw,calc(${(1-project.y)*50}dvh - ${shift}px)) scale(${name?1:1+Math.max(0,w.t-.6)*2})`;
-      w.node.style.opacity=project.z>1 || (name && w.t>1.08)?0:Math.min(1,w.t*3);
+      const half=name?font*(.54*w.node.textContent.length+.4):font*2;
+      const x=T.MathUtils.clamp((1+project.x)*width/2,half,width-half);
+      const y=(1-project.y)*height/2;
+      const line=font*1.55;
+      const overlaps=top=>labels.some(l=>Math.abs(x-l.x)<half+l.half && Math.abs(top-l.top)<line-.1);
+      let top=y;
+      if(name) {
+        const base=Math.max(5*line+55,height*.42);
+        const row=w.row ?? T.MathUtils.clamp(Math.round((base-y)/line),0,4);
+        top=base-line*row;
+        while(overlaps(top)) top-=line;
+        if(top<base-4*line-.1) {
+          top=base;
+          while(overlaps(top)) top-=line;
+        }
+        w.row=Math.round((base-top)/line);
+        labels.push({x,top,half});
+      }
+      w.node.style.transform=`translate(-50%,-50%) translate(${x}px,${top}px) scale(${name?1:1+Math.max(0,w.t-.6)*2})`;
+      w.node.style.opacity=project.z>1 || (name?w.t>1.08:overlaps(top))?0:Math.min(1,w.t*3);
     }
     for (const batch of batches) {
       batch.instanceMatrix.needsUpdate=true;

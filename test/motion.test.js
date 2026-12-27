@@ -8,11 +8,10 @@ test("the lower foot stays planted as the swordsman runs",()=>{
   const b=new Battle(), rig=swordsman(), speeds=[];
   b.facing=0;
   b.running=1;
+  b.z=-13;
   let last;
   for(let i=0;i<240;i++){
-    b.z+=6.6/120;
-    b.stride+=6.6/120*2.65;
-    b.elapsed+=1/120;
+    b.update(1/120,{z:1});
     pose(rig,b,1/120);
     rig.root.updateWorldMatrix(true,true);
     const feet=rig.limbs.map(l=>new Vector3(0,-.446,.04).applyMatrix4(l.shin.matrixWorld));
@@ -35,11 +34,50 @@ test("the blade crosses the front bell during hit stop on all four cuts",()=>{
     for(let i=0;i<60 && !b.freeze;i++) {
       b.update(1/120,{});
       pose(rig,b,1/120);
+      assert.ok(rig.blade.scale.z<=1.5);
     }
     assert.ok(b.freeze>0);
     const e=b.enemies[0];
     const tip=rig.blade.localToWorld(new Vector3(0,.064,.9));
     assert.ok(Math.hypot(tip.x-e.x,tip.z-e.z)<.45 && tip.y>.35 && tip.y<1.55,
       `${name} tip ${tip.toArray()} bell ${e.x},${e.z}`);
+  }
+});
+
+test("contact speed follows real movement within 4 cm of the floor",()=>{
+  const b=new Battle(), rig=swordsman(), samples=[];
+  b.z=13;
+  let last;
+  for(let i=0;i<300;i++){
+    b.update(1/120,{z:-1});
+    pose(rig,b,1/120);
+    const feet=rig.limbs.map(l=>l.shin.localToWorld(new Vector3(0,-.446,.04)));
+    if(i>90) feet.forEach((p,k)=>samples.push({y:p.y,v:(last[k].z-p.z)*120}));
+    last=feet;
+  }
+  const floor=Math.min(...samples.map(p=>p.y));
+  const contact=samples.filter(p=>p.y<=floor+.04).map(p=>p.v).sort((a,b)=>a-b);
+  assert.ok(Math.abs(contact[contact.length>>1])<=.5, "planted foot slides");
+});
+
+test("all five finishers settle into the same stance without stopping the scarf",()=>{
+  const rig=swordsman();
+  let reference;
+  for(const name of ["one","skill","beam","ult","shot"]){
+    const b=new Battle();
+    b.energy=100;
+    b.attack(name);
+    b.move.age=b.move.windup;
+    b.move.contact=3;
+    pose(rig,b,1/60,1.75);
+    const parts=[rig.hips,rig.chest,rig.head,rig.hair,rig.sword,rig.blade,
+      ...rig.limbs.flatMap(l=>[l.leg,l.shin,l.arm,l.hand,...l.tails])];
+    const rotations=parts.flatMap(p=>p.quaternion.toArray());
+    reference??=rotations;
+    assert.ok(rotations.every((value,i)=>value===reference[i]),name);
+    for(const {shin} of rig.limbs) assert.ok(Math.abs(shin.localToWorld(new Vector3(0,-.446,.04)).y)<.01);
+    const ribbon=rig.limbs[0].tails[3].rotation.x;
+    pose(rig,b,1/60,2.15);
+    assert.notEqual(rig.limbs[0].tails[3].rotation.x,ribbon);
   }
 });
