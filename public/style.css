@@ -18,7 +18,7 @@ button:disabled{opacity:.6;cursor:wait}
 [hidden]{display:none!important}
 svg{width:1.22em;height:1.22em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .symbols{position:absolute;width:0;height:0}
-main,#title,#field,#arena,.snow,#damage,#numbers,#cutin{position:absolute;inset:0;width:100%;height:100%;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+main,#title,#field,#arena,.snow,#flash,#damage,#numbers,#cutin{position:absolute;inset:0;width:100%;height:100%;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
 #title{background:linear-gradient(90deg,#080d244f,transparent 58%),url(/midnight.webp) 50% 46% /cover no-repeat}
 .titleMenu{position:absolute;top:48%;left:21%;transform:translate(-50%,-50%);width:min(36vw,64dvh);text-align:center;display:flex;flex-direction:column;align-items:center;text-shadow:0 2px 8px #050715}
 h1{width:min(100%,51dvh);line-height:0;filter:drop-shadow(0 .35rem 1.3rem #02061566);animation:ink .7s both}
@@ -43,7 +43,7 @@ footer{position:absolute;bottom:max(1.8dvh,env(safe-area-inset-bottom));left:var
 footer span{color:var(--gold)}
 #failure{font-size:14px;color:#ffcca4}
 .snow{pointer-events:none;mask-image:linear-gradient(90deg,#0003,#fff)}
-.snow i{position:absolute;top:-5%;border-radius:50%;background:white;box-shadow:0 0 8px #e5efff;animation:fall linear infinite}
+.snow i{position:absolute;top:-5%;border-radius:50%;background:radial-gradient(circle,#fff 35%,#e5efff88 70%,transparent);will-change:transform;animation:fall linear infinite}
 .tools{position:absolute;right:var(--edge);top:var(--top);display:flex;gap:10px;z-index:3}
 .round{width:44px;height:44px;border:1px solid #f6d79c90;background:#090e23bd;border-radius:50%;color:var(--paper)}
 .round svg{width:21px;height:21px}
@@ -54,10 +54,11 @@ footer span{color:var(--gold)}
 .status{left:var(--edge);top:var(--top);width:clamp(180px,22vw,360px)}
 #vitals{display:flex;align-items:center;gap:10px}
 #vitals img{width:34px;box-shadow:0 1px 8px #04091d73;border-radius:50%;outline:1px solid var(--gold)}
-#bar{height:14px;flex:1;background:#160f21dd;transform:skew(-18deg);border:1px solid #fff4d0;box-shadow:0 2px 8px #060d2f66;padding:2px}
+#numbers{contain:layout style}
+#bar{height:14px;flex:1;background:#160f21dd;transform:skew(-18deg);border:1px solid #fff4d0;box-shadow:0 2px 8px #060d2f66;padding:2px;contain:layout style}
 #bar i{display:block;height:100%;background:linear-gradient(90deg,#dd201c,#ff7351);transition:width .2s}
 #life,#clock,#energy,.score b,#kills,#combo b,.final b,.summary b,ol b,#mine b{font-family:var(--digits);font-variant-numeric:tabular-nums}
-.race{top:var(--top);left:50%;transform:translateX(-50%);text-align:center;line-height:1.12;color:var(--gold);font-size:15px;letter-spacing:.07em}
+.race{top:var(--top);left:50%;transform:translateX(-50%);text-align:center;line-height:1.12;color:var(--gold);font-size:15px;letter-spacing:.07em;contain:layout style}
 #clock{display:block;min-width:4.65em;font-size:clamp(34px,3.5vw,58px);line-height:1.2;color:#fff9e8;text-shadow:0 2px 4px #030722,0 0 18px #0c1b47}
 #buff{color:#86ffc6;font-size:14px;letter-spacing:.08em;margin:4px 0}
 #reticle{width:44px;aspect-ratio:1;border:2px dashed white;transform:translate(-50%,-50%) rotate(45deg);box-shadow:0 0 9px #054783,inset 0 0 8px #054783}
@@ -75,6 +76,9 @@ footer span{color:var(--gold)}
 #announce:not(:empty){padding:2px .8em;background:linear-gradient(90deg,transparent,#091329cd 12% 88%,transparent)}
 #lesson{top:calc(var(--top) + 127px);left:var(--edge);transform:none;font-size:15px;color:white;background:#0c1539ba;padding:8px 22px;border-radius:2px}
 #ticker{bottom:var(--bottom);font-size:14px;letter-spacing:.09em;padding:4px 21px;text-shadow:0 1px 4px #070c31;color:#fff1c7;background:linear-gradient(90deg,transparent,#071331ca 12% 88%,transparent);overflow:hidden}
+#flash{pointer-events:none;opacity:0;will-change:opacity}
+#flash.hit{background:#fff}
+#flash.cutin{background:#060c22}
 #damage{box-shadow:inset 0 0 8vw #ff423b;opacity:0}
 .fang{position:absolute;width:30px;height:24px;filter:drop-shadow(0 1px 3px #49081b) drop-shadow(0 0 6px #ff3114);z-index:1}
 .fang:before,.fang:after{content:"";position:absolute;inset:0;clip-path:polygon(0 0,100% 50%,0 100%,28% 50%);background:#fff7c6}
