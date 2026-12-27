@@ -128,17 +128,25 @@ export function stage(scene,glow) {
     return mat;
   }
   const loader = new T.TextureLoader();
-  for (const [i,name] of ["valley","hall"].entries()) {
-    const map = loader.load("/"+name+".webp");
+  const skies=["valley","hall"].map(name=>loader.load("/"+name+".webp"));
+  for (const [i,map] of skies.entries()) {
     map.colorSpace=T.SRGBColorSpace;
-    map.repeat.x=-1;
-    map.offset.x=1;
+    // Reserve both margins to crossfade the two halves of the panorama.
+    map.repeat.x=-.92;
+    map.offset.x=.96;
     const half = new T.CylinderGeometry(54,54,56,96,1,true,(i+.5)*Math.PI,Math.PI);
     const material=landscape(map,{side:T.BackSide,fog:false});
     const paintSky=material.onBeforeCompile;
     material.onBeforeCompile=shader=>{
       paintSky(shader);
-      shader.fragmentShader=shader.fragmentShader.replace("#include <opaque_fragment>",`
+      shader.uniforms.neighbor={value:skies[1-i]};
+      shader.fragmentShader="uniform sampler2D neighbor;\n"+shader.fragmentShader.replace("#include <map_fragment>",`
+        #include <map_fragment>
+        float edge=min(vMapUv.x,1.-vMapUv.x);
+        if(edge<.08) {
+          vec2 other=vMapUv+vec2(vMapUv.x<.5?.92:-.92,0.);
+          diffuseColor.rgb=mix(texture2D(neighbor,other).rgb,diffuseColor.rgb,smoothstep(0.,.08,edge));
+        }`).replace("#include <opaque_fragment>",`
         outgoingLight=mix(vec3(.219,.328,.72),outgoingLight,smoothstep(.0,.25,vMapUv.y));
         #include <opaque_fragment>`);
     };

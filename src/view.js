@@ -278,8 +278,8 @@ export function createView(canvas) {
     for(let i=words.length-1;i>=0;i--) {
       const w=words[i];
       w.t-=dt;
-      if (w.t<0) { w.node.remove(); words.splice(i,1);continue; }
       const name=w.type==="soul";
+      if (w.t<0 || (b.cleared && !name)) { w.node.remove(); words.splice(i,1);continue; }
       project.set(w.x,w.y+(name?(1.08-w.t)*2.35:.85-w.t),w.z).project(camera);
       const shift=name?soul++*37:0;
       w.node.style.transform=`translate(-50%,-50%) translate(${(1+project.x)*50}vw,calc(${(1-project.y)*50}dvh - ${shift}px)) scale(${name?1:1+Math.max(0,w.t-.6)*2})`;

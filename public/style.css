@@ -124,8 +124,10 @@ kbd{display:inline-block;font:600 12px/1.4 sans-serif;padding:3px 7px;color:#fff
 #cutin b{font:400 min(8vw,11dvh)/1 var(--brush);color:var(--tone);text-shadow:0 3px 4px #090f21,0 0 18px #05051e}
 #cutin.beam{clip-path:polygon(0 28%,100% 0,89% 63%,0 98%)}
 #cutin.beam:before{background-size:100% 100%,250% auto;background-position:center,56% 33%}
+#cutin.beam:after{content:"";position:absolute;left:48%;top:47%;width:46%;height:2px;transform:rotate(-9deg);
+  background:linear-gradient(90deg,transparent,#9ff 21%,white 35%,#62edff 68%,transparent);filter:drop-shadow(0 0 4px #13bfff)}
 #cutin.heal{clip-path:polygon(0 6%,97% 22%,89% 98%,0 82%)}
-#cutin.heal:before{background-size:100% 100%,222% auto;background-position:center,48% 72%}
+#cutin.heal:before{background-size:100% 100%,386% auto;background-position:center,100% 87.5%}
 #cutin.heal div{top:47%;transform:translateY(-50%) rotate(2deg)}
 #controls .hint{outline:3px solid #fff0a3;outline-offset:3px;box-shadow:0 0 21px #ffc63e}
 #countdown,#announce.major,#announce.perfect{font:400 clamp(32px,7vw,82px)/1.25 var(--brush);color:#ffdc85;text-shadow:0 3px 0 #630e08,0 0 18px #140618;left:50%;top:28%;transform:translate(-50%,-50%);transform-origin:center}
