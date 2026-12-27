@@ -31,6 +31,11 @@
 </svg>
 <main>
   <section id="title">
+    <div id="portrait">
+      <span class="loading">境内を準備中…</span>
+      <canvas id="arena" aria-label="雪の境内で鐘を倒す3Dアクション"></canvas>
+      <span class="rotate">↔　ドラッグで回転</span>
+    </div>
     <div class="snow" aria-hidden="true"></div>
     <div class="titleMenu">
       <h1><img src="/title.webp" alt="除夜の鐘無双"></h1>
@@ -49,7 +54,7 @@
           <svg><use href="#staff"/></svg><strong>桜花</strong><span>錫杖</span>
         </button>
       </div>
-      <div id="heroDetail">
+      <div id="heroDetail" aria-live="polite" aria-atomic="true">
         <div class="heroHead"><b id="heroTitle">雪刃の剣士</b><em id="heroHp">HP 100</em></div>
         <p id="heroSummary">攻防の癖がなく扱いやすい万能型。蒼月の広範囲斬と鋭い居合でどんな局面にも対応する。</p>
         <div class="heroBars">
@@ -58,10 +63,12 @@
           <span>速度<i id="statSpeed"></i></span>
           <span>耐久<i id="statGuard"></i></span>
         </div>
+        <p class="signature"><span>弱　弱　強</span><b id="signature"></b></p>
       </div>
       <button class="primary" id="play"><svg><use href="#blade"/></svg>出陣<span aria-hidden="true">›</span></button>
       <nav><button data-board><svg><use href="#trophy"/></svg>世界番付</button>
         <i></i><button data-help><svg><use href="#book"/></svg>遊び方</button></nav>
+      <p class="mouseHelp">マウス移動で視点操作　／　Tab 長押しでカーソル表示</p>
       <p id="failure" role="alert"></p>
     </div>
     <footer><a href="https://github.com/nayuengin/joya-no-kane-musou" target="_blank" rel="noopener">なゆえんじん <span>／</span> GitHub ↗</a></footer>
@@ -71,7 +78,6 @@
     <button id="stop" class="round" aria-label="一時停止" hidden><svg><use href="#pause"/></svg></button>
   </div>
   <section id="field" hidden>
-    <canvas id="arena" aria-label="雪の境内で鐘を倒す3Dアクション"></canvas>
     <div id="flash"></div>
     <div id="numbers"></div>
     <div id="damage"></div>
@@ -85,6 +91,7 @@
     <div id="reticle" hidden></div>
     <div id="danger" hidden></div>
     <div id="announce"></div>
+    <div id="duel" hidden><span></span><i></i></div>
     <div id="ticker" aria-hidden="true"></div>
     <div id="lesson">左クリック＝弱、右クリック＝強。組み合わせで技が変化！</div>
     <div id="countdown" hidden>参</div>
@@ -100,7 +107,7 @@
           <span id="hintHBox"><kbd class="pcKey">右/</kbd><kbd>強</kbd><b id="hintH">居合・一閃</b></span>
         </div>
       </div>
-      <div class="keys"><kbd>WASD</kbd> 移動　<kbd>ドラッグ</kbd> 視点　<kbd>E/K</kbd> 遠距離</div>
+      <div class="keys"><kbd>WASD</kbd> 移動　<kbd>マウス</kbd> 視点　<kbd>Tab</kbd> カーソル　<kbd>E/K</kbd> 遠距離</div>
       <div class="arts">
         <div class="gauge">奥義 <b id="energy">0</b><i></i></div>
         <div class="artChip" data-art="beam"><em class="cmd">強→弱</em><b id="artBeamName">天破</b><small>40</small></div>
@@ -123,13 +130,14 @@
   <h2>遊び方</h2>
   <p>4人の討伐者から1人を選び、108体の鐘を倒すタイムを競います。<br>左クリック（弱）と右クリック（強）の組み合わせで多彩な技と奥義が繰り出せます。</p>
   <dl>
-    <dt>移動・視点</dt><dd>WASD（スマホは左スティック）／ 画面ドラッグで視点回転</dd>
+    <dt>移動・視点</dt><dd>WASDで移動。マウスを動かして視点を回し、Tabを押している間だけカーソルを表示。スマホは左スティックと画面ドラッグ。</dd>
+    <dt>大鐘</dt><dd>構え中は守りが堅い。予兆を避けたら、反撃の隙に派生技や奥義を叩き込もう。</dd>
     <dt>弱攻撃</dt><dd>左クリック・J・スマホ「弱」 ／ 長押しで弱三連</dd>
     <dt>強攻撃</dt><dd>右クリック・U・スマホ「強」 ／ 弱と組み合わせて派生技や奥義へ</dd>
     <dt>主なコンボ</dt><dd><b>弱→強</b> 突進・奇襲 ／ <b>弱→弱→強</b> 広範囲殲滅 ／ <b>弱→弱→弱→強</b> 最大締め ／ <b>強→強</b> 単体特大</dd>
-    <dt>奥義派生</dt><dd>ゲージが溜まるとコンボ締めで自動発動：<b>強→弱</b> 直線貫通(40) ／ <b>強→強→弱</b> 回復強化(60) ／ <b>弱→強→強</b>・<b>弱弱弱強→強</b> 全体一掃(100)</dd>
+    <dt>奥義派生</dt><dd>ゲージが溜まるとコンボの最後に自動発動。<b>強→弱</b> 直線貫通(40) ／ <b>強→強→弱</b> 回復強化(60) ／ <b>弱→強→強</b>・<b>弱弱弱強→強</b> 全体一掃(100)</dd>
     <dt>遠距離</dt><dd>E・K・中クリック・スマホ「射」 ／ タップ即発射、長押しで照準して離すと発射</dd>
-    <dt>回避・跳躍</dt><dd>Shift「避」はいつでも技をキャンセルでき、コンボ段階も維持。直前回避で敵が減速＋ゲージ増加。Space「跳」で跳躍</dd>
+    <dt>回避・跳躍</dt><dd>Shift「避」で通常技を中断。コンボは維持。直前回避で敵が減速＋ゲージ増加。Space「跳」で跳躍</dd>
   </dl>
   <p>白狐（万能）・金剛（剛力＆強攻撃アーマー）・疾風（超高速多段＆ゲージ特化）・桜花（広域結界＆三連霊符）で技と戦法が変わります。赤い予兆は円は外へ、扇と直線は横へ、輪は中心へ！</p>
   <button class="primary" data-close>戻る</button>

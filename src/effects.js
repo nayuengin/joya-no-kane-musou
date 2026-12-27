@@ -253,7 +253,7 @@ function swordTrail(scene) {
       const slot = active.length < 10 ? pool[active.length] : active.pop();
       slot.age = m.age;
       slot.base.set(0, .04, .17).applyMatrix4(blade.matrixWorld);
-      slot.tip.set(0, .04, .91).applyMatrix4(blade.matrixWorld);
+      slot.tip.set(0, .04, b.heroId === "oni" ? 1.16 : b.heroId === "tengu" ? .73 : 1).applyMatrix4(blade.matrixWorld);
       active.unshift(slot);
     }
     const steps = (active.length - 1) * subdivisions;
@@ -541,7 +541,7 @@ export function effects(scene, glow, instances, imprint, reduced, floorShadow) {
         break;
       case "land":
         scatter(event.bell, event.bell.heavy ? 26 : 5, "snow");
-        cue("land", 0, hero.id);
+        cue("land");
         break;
       case "dash":
         if (!reduced.matches) tracks.push({ type: "dash", x: b.x, y: b.y, z: b.z, angle: b.facing, t: 0, life: .34, tint: heroTint });
@@ -797,7 +797,7 @@ export function effects(scene, glow, instances, imprint, reduced, floorShadow) {
         const size = e.final ? [1.05, .63, .36][j % 3] : (j % 3 ? .32 : .8) * (e.kind === "fan" ? 1.65 : 1);
         const s = e.scale * size * Math.min(1, (1 - age) * 7);
         const y = (bounce ? Math.max(0, bounce * (2.2 - 10 * bounce)) : .78 + age * (v - 10 * age));
-        if (!j && age >= fall && age - dt < fall) cue("chip", 0, b.heroId);
+        if (!j && age >= fall && age - dt < fall) cue("chip");
         const angle = flight * (3 + j % 5);
         const rest = T.MathUtils.smoothstep(bounce, 0, .22);
         const sx = e.x + sin(a) * r, sz = e.z + cos(a) * r;

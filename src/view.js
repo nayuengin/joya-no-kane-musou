@@ -45,14 +45,15 @@ export function isViewReady(canvas) {
   return warmDone && sharedView !== null && sharedViewCanvas === canvas;
 }
 
-// Lazily warm an alternate hero's geometries in two small idle chunks when the user previews/selects it.
-export function warmHeroAsync(heroId) {
-  setTimeout(() => {
-    try { warmHeroGeometryPart1(heroId); } catch {}
-    setTimeout(() => {
-      try { warmHeroGeometryPart2(heroId); } catch {}
-    }, 4);
-  }, 4);
+// Fit one geometry pass between frames while the roster is idle.
+export function warmRoster(ids, active) {
+  const tasks = ids.flatMap(id => [() => warmHeroGeometryPart1(id), () => warmHeroGeometryPart2(id)]);
+  function next() {
+    if (!active() || !tasks.length) return;
+    tasks.shift()();
+    requestAnimationFrame(next);
+  }
+  requestAnimationFrame(next);
 }
 
 export function createView(canvas, initialHero = DEFAULT_HERO) {
@@ -71,16 +72,26 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
 
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(54, 1, .08, 140);
   const pixelLimit = matchMedia("(pointer: coarse)").matches ? 1.2 : 1.65;
-  let viewW = 1280, viewH = 720;
+  let viewW, viewH, pixelRatio;
   function resize() {
-    const w = canvas.clientWidth || window.innerWidth || 1280;
-    const h = canvas.clientHeight || window.innerHeight || 720;
-    viewW = w;
-    viewH = h;
-    renderer.setPixelRatio(Math.min(devicePixelRatio, pixelLimit, Math.sqrt(2300000 / (w * h))));
-    renderer.setSize(w, h, false);
-    camera.aspect = w / h;
-    camera.fov = camera.aspect < .87 ? 72 : 58;
+    const w = canvas.clientWidth || window.innerWidth;
+    const h = canvas.clientHeight || window.innerHeight;
+    const ratio = Math.min(devicePixelRatio, pixelLimit, Math.sqrt(2300000 / (w * h)));
+    if (w !== viewW || h !== viewH || ratio !== pixelRatio) {
+      renderer.setDrawingBufferSize(w, h, ratio);
+      viewW = w;
+      viewH = h;
+      pixelRatio = ratio;
+    }
+    // Keep the full drawing buffer across the transition and crop just the preview.
+    const preview = canvas.parentElement.id === "portrait";
+    const width = preview ? canvas.parentElement.clientWidth : w;
+    const height = preview ? canvas.parentElement.clientHeight : h;
+    renderer.setViewport(0, h - height, width, height);
+    renderer.setScissor(0, h - height, width, height);
+    renderer.setScissorTest(preview);
+    camera.aspect = width / height;
+    camera.fov = preview ? 35 : camera.aspect < .87 ? 72 : 58;
     camera.updateProjectionMatrix();
   }
 
@@ -280,11 +291,12 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
 
   batches.push(floorShadow, eyes);
 
-  function frame(b, dt, yaw, pitch, finale = 0) {
+  function frame(b, dt, yaw, pitch, finale = 0, preview = false) {
     if (previous !== b) {
       setHero(b.heroId);
       look.set(b.x, 1.12, b.z);
       hero.root.rotation.y = b.facing;
+      hero.lastMove = hero.blendStart = undefined;
       for (const w of words) releaseWordNode(w.node);
       vfx.clear();
       flying.length = words.length = 0;
@@ -353,6 +365,12 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
       camera.position.z += (lastBell.z - look.z) * focus;
     }
     if (panel) camera.translateX(panel * Math.min(1.28, Math.max(0, 3.1 - camera.aspect)));
+    if (preview) {
+      const height = b.heroId === "oni" ? 1.12 : .97;
+      const width = b.heroId === "kitsune" || b.heroId === "tengu" ? 3.06 : 2.72;
+      camera.position.set(0, height + .26, Math.max(height * 4.32, width / (.63 * camera.aspect)));
+      camera.lookAt(0, height, 0);
+    }
     camera.updateMatrixWorld();
     environment(dt * (b.slow ? .2 : 1), camera, finale, b.slow, hero.root.position, b.enemies[0]?.drop && b.enemies[0].heavy, lastBell);
     for (const batch of batches) batch.count = 0;
@@ -394,7 +412,7 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
         opening.setX(batch.count, e.impact ? 1 - T.MathUtils.smoothstep(e.impact.age, .12, .32) : charge * .32);
       }
       const sx = scale / Math.sqrt(stretch);
-      imprint(batch, x, y, z, sx, scale * stretch, sx, bp, angle, roll, e.tint);
+      imprint(batch, x, y, z, sx, scale * stretch, sx, bp, angle, roll, e.heavy && e.exposed && e.hp > e.guard ? 0x80ffda : e.tint);
       if (hide) return;
       if (Math.hypot(x - b.x, z - b.z) < 6) {
         group.ink.setMatrixAt(group.ink.count++, temp.matrix);

@@ -9,12 +9,12 @@ const held = new Map();
 const heldCounts = { light: 0, shot: 0 };
 // Strict FIFO edge queue so rapid L/H combinations preserve exact press order and fire once per press.
 const edges = [];
-let drag = null, mouseDragActive = false, mouseLastX = 0, mouseLastY = 0;
+let drag = null, freeLook = false;
 let thumb = null, sx = 0, sz = 0;
 export const camera = { yaw: 0, pitch: .51, manualUntil: 0 };
 
 export function followCrowd(b, dt) {
-  if (performance.now() < camera.manualUntil || b.aiming || b.move?.cost || b.cleared) return;
+  if (freeLook || performance.now() < camera.manualUntil || b.aiming || b.move?.cost || b.cleared) return;
   let x = 0, z = 0;
   for (const e of b.enemies) {
     const dx = b.x - e.x, dz = b.z - e.z, weight = (e.cast ? 2 : 1) / Math.max(3, Math.hypot(dx, dz));
@@ -32,7 +32,6 @@ export function clear() {
   edges.length = 0;
   heldCounts.light = heldCounts.shot = 0;
   drag = thumb = null;
-  mouseDragActive = false;
   sx = sz = 0;
   if (stick?.firstElementChild) stick.firstElementChild.style.transform = "";
   for (const btn of buttons) btn.classList.remove("pressed");
@@ -102,21 +101,60 @@ export function controls(b, now = performance.now(), consumeEdges = true) {
 export function bindInput(active, toggle) {
   const arena = document.querySelector("#arena");
 
+  let playing = false, tab = false, releasing = false;
+  const desktop = matchMedia("(any-pointer: fine)");
+  function updateLock() {
+    freeLook = playing && !tab && desktop.matches;
+    document.body.classList.toggle("looking", freeLook);
+    if (!freeLook) {
+      if (document.pointerLockElement === arena && !releasing) {
+        releasing = true;
+        document.exitPointerLock();
+      }
+    } else if (!releasing && document.pointerLockElement !== arena) {
+      // Movement deltas still work inside the window when the browser denies capture.
+      try {
+        arena.requestPointerLock?.()?.catch(err => console.info("Windowed mouse", err.name));
+      } catch (err) { console.info("Windowed mouse", err.name); }
+    }
+  }
+  document.addEventListener("pointerlockchange", () => {
+    if (document.pointerLockElement === arena) {
+      if (!freeLook) updateLock();
+    } else if (releasing) {
+      releasing = false;
+      if (freeLook) updateLock();
+    } else if (freeLook) toggle();
+  });
   window.addEventListener("keydown", e => {
-    if (!active()) return;
-    if (e.code === "Escape" || e.code === "KeyP") {
+    if (!playing) return;
+    if (e.code === "Tab") {
+      e.preventDefault();
+      if (!e.repeat) {
+        tab = true;
+        clear();
+        updateLock();
+      }
+    } else if (e.code === "Escape" || e.code === "KeyP") {
       e.preventDefault();
       if (!e.repeat) toggle();
-    } else if (keyboard[e.code] || ["KeyW", "KeyA", "KeyS", "KeyD"].includes(e.code)) {
+    } else if (!tab && active() && (keyboard[e.code] || ["KeyW", "KeyA", "KeyS", "KeyD"].includes(e.code))) {
       e.preventDefault();
       if (!e.repeat) press(e.code, keyboard[e.code]);
     }
   });
-  window.addEventListener("keyup", e => releaseButton(e.code));
+  window.addEventListener("keyup", e => {
+    if (e.code === "Tab" && tab) {
+      e.preventDefault();
+      tab = false;
+      updateLock();
+    }
+    releaseButton(e.code);
+  });
 
   for (const btn of buttons) {
     btn.onpointerdown = e => {
-      if (!active()) return;
+      if (!active() || tab) return;
       e.preventDefault();
       try { btn.setPointerCapture(e.pointerId); } catch {}
       btn.classList.add("pressed");
@@ -125,7 +163,7 @@ export function bindInput(active, toggle) {
     };
     btn.onlostpointercapture = () => btn.classList.remove("pressed");
     btn.onclick = e => {
-      if (!e.detail && active()) pushEdge(btn.dataset.act);
+      if (!e.detail && active() && !tab) pushEdge(btn.dataset.act);
     };
   }
 
@@ -134,11 +172,8 @@ export function bindInput(active, toggle) {
   // Track mouse buttons independently via mousedown/mouseup so pressing Right while holding Left
   // always fires a clean heavy-combo trigger (W3C PointerEvents reuses one pointerId for mouse chords).
   arena.addEventListener("mousedown", e => {
-    if (!active()) return;
+    if (!active() || tab || e.sourceCapabilities?.firesTouchEvents) return;
     e.preventDefault();
-    mouseDragActive = true;
-    mouseLastX = e.clientX;
-    mouseLastY = e.clientY;
     if (e.button === 0) press("mouse:0", "light");
     else if (e.button === 2) press("mouse:2", "heavy");
     else if (e.button === 1) press("mouse:1", "shot");
@@ -148,19 +183,16 @@ export function bindInput(active, toggle) {
     if (held.has("mouse:0") && !(buttonsMask & 1)) releaseButton("mouse:0", true);
     if (held.has("mouse:2") && !(buttonsMask & 2)) releaseButton("mouse:2", true);
     if (held.has("mouse:1") && !(buttonsMask & 4)) releaseButton("mouse:1", true);
-    if (buttonsMask === 0) mouseDragActive = false;
   }
   window.addEventListener("mousemove", e => {
     syncMouseButtons(e.buttons);
-    if (!mouseDragActive || !active()) return;
-    const dx = e.clientX - mouseLastX, dy = e.clientY - mouseLastY;
+    if (!freeLook || !active() || e.sourceCapabilities?.firesTouchEvents) return;
+    const dx = e.movementX, dy = e.movementY;
     if (dx || dy) {
       camera.manualUntil = performance.now() + 800;
       camera.yaw -= dx * .006;
       camera.pitch = Math.max(.1, Math.min(.91, camera.pitch + dy * .004));
     }
-    mouseLastX = e.clientX;
-    mouseLastY = e.clientY;
   });
   window.addEventListener("mouseup", e => {
     if (e.button === 0) releaseButton("mouse:0");
@@ -171,7 +203,7 @@ export function bindInput(active, toggle) {
 
   // Capture both mouse and touch pointers on the arena so releases outside the window still fire reliably.
   arena.onpointerdown = e => {
-    if (!active()) return;
+    if (!active() || tab || document.pointerLockElement === arena) return;
     try { arena.setPointerCapture(e.pointerId); } catch {}
     if (e.pointerType === "mouse") return;
     if (!drag) drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
@@ -232,4 +264,10 @@ export function bindInput(active, toggle) {
   }
   window.addEventListener("pointerup", release);
   window.addEventListener("pointercancel", release);
+  return enabled => {
+    playing = enabled;
+    tab = false;
+    clear();
+    updateLock();
+  };
 }

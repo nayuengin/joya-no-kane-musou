@@ -483,3 +483,80 @@ test("all 4 heroes clear legally with deep tactical spread and tightly balanced 
   const spread = Math.max(...vals) - Math.min(...vals);
   assert.ok(spread <= 1.8, `4-hero balance spread too wide: ${spread.toFixed(2)}s (${JSON.stringify(bestTimes)})`);
 });
+
+test("both elite ranks commit through an ultimate and reward escaping the locked area", () => {
+  for (const id of [36, 72, 108]) {
+    const b = new Battle();
+    b.enemies.length = 0;
+    b.serial = id - 1;
+    b.castWait = 0;
+    b.spawn(0, -3, id === 108 ? "fan" : "donut", true);
+    const e = b.enemies[0];
+    b.updateEnemies(.01);
+    const first = e.cast;
+    assert.ok(first && Number.isFinite(b.danger));
+    b.hit(b.hero.arts.ult, [e]);
+    assert.equal(e.cast, first);
+    assert.ok(e.hp > 0 && !e.stun);
+    const blocked = e.damage;
+    b.x = 10;
+    b.updateEnemies(first.remaining);
+    assert.equal(b.hp, b.maxHp);
+    assert.ok(e.exposed);
+    b.hit(b.hero.arts.ult, [e]);
+    assert.ok(e.damage > blocked);
+    b.x = 0;
+    for (let i = 0; i < 240 && !e.cast; i++) b.update(1 / 120, {});
+    assert.ok(e.cast && e.cast.kind !== first.kind && !e.exposed);
+    assert.ok(e.cast.delay > .5);
+  }
+});
+
+test("holding light alone no longer clears the 108 bells for any hero", () => {
+  for (const id of HERO_IDS) {
+    const b = new Battle(id);
+    advance(b, 65, { lightHold: true });
+    assert.equal(b.hp, 0, id);
+    assert.ok(!b.cleared && verify(b.record()));
+  }
+});
+
+test("all heroes can survive a full fight using wide finishers and the healing route", () => {
+  for (const id of HERO_IDS) {
+    const b = new Battle(id);
+    const dist = e => Math.hypot(e.x - b.x, e.z - b.z);
+    let heals = 0;
+    while (!b.cleared && b.hp && b.active < 60) {
+      const e = b.enemies.reduce((a, c) => !a || dist(c) < dist(a) ? c : a, null);
+      const input = e ? { x: e.x - b.x, z: e.z - b.z, aim: Math.atan2(e.x - b.x, e.z - b.z) } : {};
+      const route = b.comboTimer ? b.comboRoute : "";
+      const ready = !b.move || (!b.move.cost && b.move.age >= b.move.cancelAt);
+      if (b.energy >= 60 && route === "HH" && (ready || b.move.age >= b.move.windup + .02)) {
+        input.light = true;
+      } else if (ready) {
+        input.heavy = route === "LL" || (b.energy >= 60 && (!route || route === "H"));
+        input.light = !input.heavy;
+      }
+      b.update(1 / 120, input);
+      if (b.events.some(event => event.type === "heal")) heals++;
+      b.events.length = 0;
+    }
+    assert.ok(b.hp && heals && b.cleared && verify(b.record()), id);
+  }
+});
+
+test("an ultimate wave cannot hit the same bell twice across a guard change", () => {
+  for (const id of HERO_IDS) {
+    const b = new Battle(id);
+    b.enemies.length = 0;
+    b.serial = 107;
+    b.spawn(0, -3, "fan", true);
+    b.castWait = 0;
+    b.energy = 100;
+    b.attack("ult");
+    advance(b, 1.7);
+    const hits = b.events.filter(e => e.type === "slash" && e.move.name === "ult");
+    assert.equal(hits.length, 1, id);
+    assert.ok(b.enemies[0].exposed);
+  }
+});

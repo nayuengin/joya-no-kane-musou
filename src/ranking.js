@@ -68,7 +68,7 @@ async function showBoard(data, filter = activeFilter) {
     if (request !== version) return;
     const label = filter && filter !== "all" ? `【${getHero(filter).name}】` : "";
     $("#rankStatus").textContent = top.length
-      ? `${label}108体討伐　歴代最速トップ10`
+      ? `${label}108体討伐　歴代トップ10（旧版含む）`
       : `${label}まだ記録がありません。最初の一人になりましょう。`;
     if (mine) $("#mine").append(row("div", mine, true));
     $("#top").replaceChildren(...top.map(item => row("li", item, false)));

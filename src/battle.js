@@ -11,6 +11,7 @@ const patterns = {
   donut:  { range: 5, radius: 6.6, hole: 2.4, delay: 1.14, damage: 22, tint: 0xffc259 },
 };
 const order = ["circle", "fan", "circle", "line", "circle", "donut", "circle", "fan"];
+const bossAttacks = ["fan", "circle", "donut"], eliteAttacks = ["donut", "circle"];
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 function inside(cast, p) {
@@ -64,9 +65,10 @@ export class Battle {
     const id = ++this.serial;
     const speed = Math.min(6.3, 1.8 + this.wave * .33 + id % 5 * .15);
     const tier = Math.max(this.wave, 1 + Math.floor(this.kills.length / 27));
-    const hp = id === GOAL ? 460 : (tier === 1 ? 42 : 98 + (Math.min(6, tier) - 2) * 16) * (heavy ? 3 : 1);
+    const hp = id === GOAL ? 1040 : heavy ? 460 : tier === 1 ? 42 : 106 + (Math.min(6, tier) - 2) * 18;
     this.enemies.push({
       x, z, id, kind, tint: patterns[kind].tint, heavy, drop, hp, max: hp, speed, vx: 0, vz: 0,
+      cycle: 0, guard: heavy ? Math.ceil(hp * .94) : 0,
       angle: Math.atan2(this.x - x, this.z - z), stun: 0, cast: null, impact: null, wait: 0,
     });
   }
@@ -77,7 +79,7 @@ export class Battle {
       if (this.ms - this.kills.at(-1) < DUEL_DELAY) return;
       const angle = Math.atan2(-this.x, -this.z);
       this.spawn(this.x + Math.sin(angle) * 5, this.z + Math.cos(angle) * 5, "fan", true, .4);
-      this.events.push({ type: "wave" });
+      this.events.push({ type: "wave", id: this.serial });
       return;
     }
     while (this.ms >= this.next) {
@@ -94,7 +96,7 @@ export class Battle {
         confine(spot, 15);
         const heavy = (this.serial + 1) % 36 === 0;
         this.spawn(spot.x, spot.z, heavy ? "donut" : undefined, heavy, .4);
-        if (heavy) this.events.push({ type: "wave" });
+        if (heavy) this.events.push({ type: "wave", id: this.serial });
       }
     }
   }
@@ -233,27 +235,15 @@ export class Battle {
 
   hit(move, hits, finalHit = true) {
     const hitsPerMove = move.hitsCount || 1;
-    const cap = move.isProjectile ? 44 : 88 / hitsPerMove;
     for (const e of hits) {
       const d = distance(e, this) || .001;
       const basePush = move.push ?? (move.damage >= 100 ? 12 : 2.5);
       const push = finalHit ? basePush : basePush * .22;
-      // The last bell braces through hits, then exposes its core as it swings.
-      let dealt = move.damage;
-      if (e.id === GOAL && move.name !== "ult") {
-        if (e.exposed) {
-          dealt = move.damage * 2;
-        } else {
-          // Enforce a fair per-window damage cap while bracing so multi-projectiles cannot bypass the duel.
-          if (this.active - (e.braceAt || -1) > .24) { e.braceAt = this.active; e.braceUsed = 0; }
-          const room = Math.max(0, 88 - (e.braceUsed || 0));
-          dealt = Math.min(cap, move.damage, room);
-          e.braceUsed = (e.braceUsed || 0) + dealt;
-        }
-      }
-      e.damage = dealt;
+      // One opening per committed strike, shared by every projectile and echo.
+      const power = e.exposed ? (move.cost || move.sfx === "wide" ? 2.4 : 1.8) : .26;
+      e.damage = e.heavy ? Math.min(Math.round(move.damage * power), Math.max(0, e.hp - e.guard)) : move.damage;
       e.hp -= e.damage;
-      if (e.id !== GOAL) {
+      if (!e.heavy) {
         if (move.pull && d > 1.85) {
           const pullStrength = Math.min(d - 1.5, move.pull);
           e.vx = (this.x - e.x) / d * pullStrength * 3.1;
@@ -310,7 +300,7 @@ export class Battle {
     }
     if (m.name === "ult") {
       if (m.heal) this.hp = Math.min(this.maxHp, this.hp + m.heal);
-      this.echo = { x: this.x, z: this.z, move: m, radius: 0, last: this.serial, speed: m.waveSpeed || 40 };
+      this.echo = { x: this.x, z: this.z, move: m, struck: new Set(), radius: 0, last: this.serial, speed: m.waveSpeed || 40 };
       this.events.push({ type: "echo", heroId: this.heroId });
       return;
     }
@@ -464,6 +454,7 @@ export class Battle {
     if (this.jumpBuffer > 0 && !this.y && !this.sprint && !this.move?.cost) {
       this.jumpBuffer = 0;
       this.vy = 8.7;
+      this.events.push({ type: "jump" });
     }
 
     // Early move-cancel during attack follow-through for crisp responsiveness.
@@ -479,7 +470,7 @@ export class Battle {
     this.y = Math.max(0, this.y + this.vy * dt);
     if (!this.y && (airborne || reverse)) {
       this.brace = .14;
-      this.events.push({ type: "brake", x: this.x, z: this.z });
+      this.events.push({ type: "brake", landed: airborne, x: this.x, z: this.z });
     }
     if (!this.y) this.vy = 0;
 
@@ -541,7 +532,9 @@ export class Battle {
     if (this.echo) {
       const echoWave = this.echo;
       echoWave.radius += dt * (echoWave.speed || 40);
-      const hits = this.enemies.filter(e => !e.drop && e.id <= echoWave.last && distance(e, echoWave) <= echoWave.radius);
+      const hits = this.enemies.filter(e => !e.drop && e.id <= echoWave.last &&
+        !echoWave.struck.has(e.id) && distance(e, echoWave) <= echoWave.radius);
+      for (const e of hits) echoWave.struck.add(e.id);
       if (hits.length) this.hit(echoWave.move, hits, true);
       if (echoWave.radius >= echoWave.move.reach) this.echo = null;
     }
@@ -585,6 +578,7 @@ export class Battle {
         continue;
       }
       const d = distance(e, this);
+      const boss = e.id === GOAL;
       const pattern = patterns[e.kind];
       if (e.cast) {
         const cast = e.cast;
@@ -593,11 +587,17 @@ export class Battle {
         if (cast.remaining <= 0) {
           e.cast = null;
           e.impact = { ...cast, age: 0 };
-          if (e.id === GOAL) e.exposed = true;
-          e.wait = e.kind === "circle" ? .86 : 1.45;
+          const hit = inside(cast, this) && !this.invincible && this.y < .72;
+          if (e.heavy) {
+            e.cycle++;
+            e.exposed = true;
+            const opening = boss ? (hit ? .25 : .4) : (hit ? .36 : .74);
+            e.guard = Math.max(0, e.hp - Math.round(e.max * opening));
+          }
+          e.wait = e.heavy ? 1.19 : cast.kind === "circle" ? .8 : 1.26;
           this.events.push({ type: "impact", cast });
-          if (inside(cast, this) && !this.invincible && this.y < .72) {
-            const raw = e.heavy ? 32 : pattern.damage + Math.min(9, this.wave - 1);
+          if (hit) {
+            const raw = e.heavy ? (boss ? 54 : 36) : cast.damage + Math.min(9, this.wave - 1);
             const armored = !!(this.move?.armor || (this.boost && this.hero.boostArmor));
             const damage = armored ? Math.round(raw * .65) : raw;
             this.hitsTaken++;
@@ -613,22 +613,36 @@ export class Battle {
         }
       } else {
         e.angle = Math.atan2(this.x - e.x, this.z - e.z);
-        if (pattern.hole && d < pattern.hole) {
+        if (!e.heavy && pattern.hole && d < pattern.hole) {
           e.x -= Math.sin(e.angle) * e.speed * dt;
           e.z -= Math.cos(e.angle) * e.speed * dt;
-        } else if (d > pattern.range || (e.wait && d > 1.5)) {
+        } else if (d > (e.heavy ? 9 : pattern.range) || (e.wait && d > 1.5)) {
           e.x += Math.sin(e.angle) * e.speed * dt;
           e.z += Math.cos(e.angle) * e.speed * dt;
-        } else if (!e.wait && !this.castWait && casting < 3 && !(unseen && e.offscreen)) {
+        } else if (!e.wait && (!this.castWait || (e.heavy && this.elapsed >= 4.15 && this.castWait < .32)) && casting < 3 && !(unseen && e.offscreen)) {
           e.vx = e.vz = 0;
-          if (e.id === GOAL) e.exposed = false;
-          e.cast = { ...pattern, kind: e.kind, x: e.x, z: e.z, angle: e.angle, remaining: pattern.delay };
-          if (e.kind === "line") {
+          let kind = e.kind;
+          if (e.heavy) {
+            const attacks = boss ? bossAttacks : eliteAttacks;
+            kind = d > 6 ? "line" : attacks[e.cycle % attacks.length];
+            if (kind === "donut" && d < patterns.donut.hole) kind = "fan";
+          }
+          const cast = e.cast = { ...patterns[kind], kind, x: e.x, z: e.z, angle: e.angle };
+          if (e.heavy) {
+            e.exposed = false;
+            e.guard = Math.max(0, e.hp - Math.round(e.max * .06));
+            cast.radius = cast.kind === "line" ? 14 : cast.kind === "circle" ? 5.2 : 8;
+            cast.heavy = true;
+            cast.delay = boss && e.hp <= e.max / 2 ? .68 : .77;
+          }
+          cast.remaining = cast.delay;
+          this.events.push({ type: "warning", cast, heavy: e.heavy });
+          if (cast.kind === "line") {
             const dot = e.x * Math.sin(e.angle) + e.z * Math.cos(e.angle);
             const edge = Math.sqrt(Math.max(0, dot * dot + 16.5 ** 2 - e.x ** 2 - e.z ** 2)) - dot;
-            e.cast.radius = Math.min(pattern.radius, edge);
+            e.cast.radius = Math.min(cast.radius, edge);
           }
-          this.castWait = Math.max(.32, .52 - .045 * this.wave);
+          this.castWait = Math.max(.31, .46 - .04 * this.wave);
           casting++;
         }
       }
