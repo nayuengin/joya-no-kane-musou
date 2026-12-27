@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>除夜の鐘無双 ｜ なゆえんじん</title>
-  <meta name="description" content="迫り来る除夜の鐘を108体倒すまで、何秒かかる？ 三連斬りと射撃、3つの奥義で世界番付に挑む無料の3Dアクション。">
+  <meta name="description" content="迫り来る除夜の鐘を108体倒すまで、何秒かかる？ 4人の討伐者と弱・強コンボ、奥義派生で世界番付に挑む無料の3Dアクション。">
   <meta property="og:title" content="除夜の鐘無双">
-  <meta property="og:description" content="百八の煩悩、斬って鳴らせ。無料で遊べるブラウザ3Dアクション。">
+  <meta property="og:description" content="百八の煩悩、斬って鳴らせ。4キャラ×弱強コンボのブラウザ3Dアクション。">
   <meta property="og:image" content="https://joya.nayuengin.dev/hero.jpg">
   <meta property="og:url" content="https://joya.nayuengin.dev/">
   <meta name="twitter:card" content="summary_large_image">
@@ -23,6 +23,9 @@
   <symbol id="trophy" viewBox="0 0 24 24"><path d="M6 3h12v5c0 10-12 10-12 0zM6 5H2q0 8 5 7m11-7h4q0 8-5 7m-5 4v5m-5 0h10"/></symbol>
   <symbol id="book" viewBox="0 0 24 24"><path d="M12 6q-5-3-10-1v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></symbol>
   <symbol id="blade" viewBox="0 0 24 24"><path d="M6 18 3 21m0-8 8 8M6 14 17 3l5-1-1 5L10 18m-2-2 9-9"/></symbol>
+  <symbol id="club" viewBox="0 0 24 24"><path d="M4 20 9 15m0 0 8-11 3 3-11 8zm5-7 2 2m1-5 2 2m-6 6 2 2"/></symbol>
+  <symbol id="wing" viewBox="0 0 24 24"><path d="M3 19c4-1 8-4 11-9 2-3 4-5 7-6-1 4-2 8-6 11-3 2-7 4-12 4zm5-3c3-2 6-5 8-9"/></symbol>
+  <symbol id="staff" viewBox="0 0 24 24"><path d="M12 22V10m0 0a5 5 0 1 0 0-8 5 5 0 0 0 0 8zm-3-4h6m-4 4 1 3m2-3-1 3"/></symbol>
   <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
   <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
 </svg>
@@ -32,6 +35,30 @@
     <div class="titleMenu">
       <h1><img src="/title.webp" alt="除夜の鐘無双"></h1>
       <p class="slogan">百八の煩悩、斬って鳴らせ。</p>
+      <div id="roster" role="radiogroup" aria-label="プレイアブルキャラ選択">
+        <button type="button" class="heroCard active" data-hero="kitsune" role="radio" aria-checked="true">
+          <svg><use href="#blade"/></svg><strong>白狐</strong><span>太刀</span>
+        </button>
+        <button type="button" class="heroCard" data-hero="oni" role="radio" aria-checked="false">
+          <svg><use href="#club"/></svg><strong>金剛</strong><span>大金棒</span>
+        </button>
+        <button type="button" class="heroCard" data-hero="tengu" role="radio" aria-checked="false">
+          <svg><use href="#wing"/></svg><strong>疾風</strong><span>双短刀</span>
+        </button>
+        <button type="button" class="heroCard" data-hero="miko" role="radio" aria-checked="false">
+          <svg><use href="#staff"/></svg><strong>桜花</strong><span>錫杖</span>
+        </button>
+      </div>
+      <div id="heroDetail">
+        <div class="heroHead"><b id="heroTitle">雪刃の剣士</b><em id="heroHp">HP 100</em></div>
+        <p id="heroSummary">攻防の癖がなく扱いやすい万能型。蒼月の広範囲斬と鋭い居合でどんな局面にも対応する。</p>
+        <div class="heroBars">
+          <span>火力<i id="statPower"></i></span>
+          <span>範囲<i id="statRange"></i></span>
+          <span>速度<i id="statSpeed"></i></span>
+          <span>耐久<i id="statGuard"></i></span>
+        </div>
+      </div>
       <button class="primary" id="play"><svg><use href="#blade"/></svg>出陣<span aria-hidden="true">›</span></button>
       <nav><button data-board><svg><use href="#trophy"/></svg>世界番付</button>
         <i></i><button data-help><svg><use href="#book"/></svg>遊び方</button></nav>
@@ -49,7 +76,7 @@
     <div id="numbers"></div>
     <div id="damage"></div>
     <div class="status">
-      <div id="vitals"><img src="/flower.svg" alt=""><span id="bar"><i></i></span><strong id="life">100</strong></div>
+      <div id="vitals"><span id="heroBadge" class="heroTag" data-hero="kitsune">白狐</span><span id="bar"><i></i></span><strong id="life">100</strong></div>
       <div id="buff"></div>
     </div>
     <div class="race"><time id="clock">0:00.000</time><div><span id="kills">0</span> / 108 撃破</div></div>
@@ -59,23 +86,33 @@
     <div id="danger" hidden></div>
     <div id="announce"></div>
     <div id="ticker" aria-hidden="true"></div>
-    <div id="lesson">長押しで連続攻撃</div>
+    <div id="lesson">左クリック＝弱、右クリック＝強。組み合わせで技が変化！</div>
     <div id="countdown" hidden>参</div>
     <div id="controls">
       <div id="stick" aria-label="移動スティック"><i></i></div>
-      <div class="keys"><kbd>WASD</kbd> 移動　<kbd>ドラッグ</kbd> 視点</div>
+      <div id="comboGuide" aria-live="off">
+        <div class="comboRow">
+          <div id="comboSteps"><span class="idle">弱・強を組み合わせて派生</span></div>
+          <strong id="moveName"></strong>
+        </div>
+        <div class="comboHints">
+          <span id="hintLBox"><kbd class="pcKey">左/</kbd><kbd>弱</kbd><b id="hintL">袈裟斬り</b></span>
+          <span id="hintHBox"><kbd class="pcKey">右/</kbd><kbd>強</kbd><b id="hintH">居合・一閃</b></span>
+        </div>
+      </div>
+      <div class="keys"><kbd>WASD</kbd> 移動　<kbd>ドラッグ</kbd> 視点　<kbd>E/K</kbd> 遠距離</div>
       <div class="arts">
         <div class="gauge">奥義 <b id="energy">0</b><i></i></div>
-        <button data-act="beam" aria-label="奥義 天破 直線貫通">天破<small>40</small><kbd>R</kbd></button>
-        <button data-act="heal" aria-label="奥義 迎春 回復と攻撃強化">迎春<small>60</small><kbd>F</kbd></button>
-        <button data-act="ult" aria-label="奥義 百八響 全体攻撃">百八響<small>100</small><kbd>Q</kbd></button>
+        <div class="artChip" data-art="beam"><em class="cmd">強→弱</em><b id="artBeamName">天破</b><small>40</small></div>
+        <div class="artChip" data-art="heal"><em class="cmd">強強→弱</em><b id="artHealName">迎春</b><small>60</small></div>
+        <div class="artChip" data-art="ult"><em class="cmd">弱強→強</em><b id="artUltName">百八響</b><small>100</small></div>
       </div>
       <div class="actions">
         <button data-act="jump" aria-label="ジャンプ">跳<kbd>Space</kbd></button>
         <button data-act="dash" aria-label="ダッシュ回避">避<kbd>Shift</kbd></button>
-        <button data-act="skill" aria-label="スキル 月輪">技<small></small><kbd>E</kbd></button>
-        <button data-act="shot" aria-label="長押しで照準、離して射撃">射<kbd>K</kbd></button>
-        <button data-act="attack" aria-label="通常攻撃">斬<kbd>左クリック</kbd></button>
+        <button data-act="shot" aria-label="遠距離攻撃 長押しで照準、離して発射">射<kbd>E / K</kbd></button>
+        <button data-act="heavy" aria-label="強攻撃">強<kbd>右クリック</kbd></button>
+        <button data-act="light" aria-label="弱攻撃">弱<kbd>左クリック</kbd></button>
       </div>
     </div>
     <div id="cutin" hidden aria-hidden="true"><div>奥義<b></b></div></div>
@@ -84,20 +121,17 @@
 <dialog id="info">
   <button class="close round" aria-label="閉じる"><svg><use href="#close"/></svg></button>
   <h2>遊び方</h2>
-  <p>108体の鐘を倒すまでのタイムを競います。<br>赤い予兆が満ちる前に範囲の外へ！</p>
+  <p>4人の討伐者から1人を選び、108体の鐘を倒すタイムを競います。<br>左クリック（弱）と右クリック（強）の組み合わせで多彩な技と奥義が繰り出せます。</p>
   <dl>
-    <dt>移動</dt><dd>WASD ／ 左のスティック</dd>
-    <dt>視点</dt><dd>画面をドラッグ。手を離すと鐘の多い方に向きます。赤い牙は画面外からの攻撃の合図です</dd>
-    <dt>斬</dt><dd>左クリック・J ／ 長押しで三連斬り</dd>
-    <dt>射</dt><dd>右クリック・K ／ 長押しで狙い、離して発射。「射」をドラッグしても狙える</dd>
-    <dt>避</dt><dd>Shift ／ 一瞬無敵に。攻撃の直前にかわすと敵が減速し、ゲージが24増える</dd>
-    <dt>跳</dt><dd>Space ／ ジャンプで攻撃をかわす</dd>
-    <dt>技</dt><dd>E ／ 周囲をなぎ払う「月輪」。再使用は6秒後</dd>
-    <dt>天破</dt><dd>R ／ 40消費。正面の鐘をまとめて貫く</dd>
-    <dt>迎春</dt><dd>F ／ 60消費。体力を35回復し、6秒間、斬・射・月輪の威力が2倍に</dd>
-    <dt>百八響</dt><dd>Q ／ 100消費。境内の鐘を一掃</dd>
+    <dt>移動・視点</dt><dd>WASD（スマホは左スティック）／ 画面ドラッグで視点回転</dd>
+    <dt>弱攻撃</dt><dd>左クリック・J・スマホ「弱」 ／ 長押しで弱三連</dd>
+    <dt>強攻撃</dt><dd>右クリック・U・スマホ「強」 ／ 弱と組み合わせて派生技や奥義へ</dd>
+    <dt>主なコンボ</dt><dd><b>弱→強</b> 突進・奇襲 ／ <b>弱→弱→強</b> 広範囲殲滅 ／ <b>弱→弱→弱→強</b> 最大締め ／ <b>強→強</b> 単体特大</dd>
+    <dt>奥義派生</dt><dd>ゲージが溜まるとコンボ締めで自動発動：<b>強→弱</b> 直線貫通(40) ／ <b>強→強→弱</b> 回復強化(60) ／ <b>弱→強→強</b>・<b>弱弱弱強→強</b> 全体一掃(100)</dd>
+    <dt>遠距離</dt><dd>E・K・中クリック・スマホ「射」 ／ タップ即発射、長押しで照準して離すと発射</dd>
+    <dt>回避・跳躍</dt><dd>Shift「避」はいつでも技をキャンセルでき、コンボ段階も維持。直前回避で敵が減速＋ゲージ増加。Space「跳」で跳躍</dd>
   </dl>
-  <p>円は外へ、扇と直線は横へ。輪の中心は安全です。斬・射・月輪を当てて奥義ゲージをためましょう。2.5秒以内に次の鐘を倒すと連撃がつながります。</p>
+  <p>白狐（万能）・金剛（剛力＆強攻撃アーマー）・疾風（超高速多段＆ゲージ特化）・桜花（広域結界＆三連霊符）で技と戦法が変わります。赤い予兆は円は外へ、扇と直線は横へ、輪は中心へ！</p>
   <button class="primary" data-close>戻る</button>
 </dialog>
 <dialog id="paused">
@@ -107,6 +141,7 @@
 </dialog>
 <dialog id="result">
   <h2>戦績</h2>
+  <div class="resultMeta"><span id="resultHero" class="heroTag" data-hero="kitsune">白狐</span></div>
   <div class="final"><b id="time"></b></div>
   <p class="performance"><strong id="condition"></strong><span id="personal"></span></p>
   <p id="estimate" role="status"></p>
@@ -124,6 +159,13 @@
 <dialog id="board">
   <button class="close round" aria-label="閉じる"><svg><use href="#close"/></svg></button>
   <h2>世界番付</h2>
+  <div class="rankTabs" role="tablist" aria-label="キャラ別絞り込み">
+    <button type="button" class="active" data-rank-hero="all" role="tab" aria-selected="true">総合</button>
+    <button type="button" data-rank-hero="kitsune" role="tab" aria-selected="false">白狐</button>
+    <button type="button" data-rank-hero="oni" role="tab" aria-selected="false">金剛</button>
+    <button type="button" data-rank-hero="tengu" role="tab" aria-selected="false">疾風</button>
+    <button type="button" data-rank-hero="miko" role="tab" aria-selected="false">桜花</button>
+  </div>
   <p id="rankStatus" role="status"></p>
   <div id="mine"></div>
   <ol id="top"></ol>

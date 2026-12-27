@@ -1,6 +1,7 @@
-import { arts, Battle } from "./battle.js";
-import { clock, GOAL } from "./rules.js";
-import { createView, ensureViewReady, isViewReady, warmView } from "./view.js";
+import { Battle } from "./battle.js";
+import { getHero, HEROES } from "./heroes.js";
+import { clock, DEFAULT_HERO, GOAL, heroId } from "./rules.js";
+import { createView, ensureViewReady, isViewReady, warmHeroAsync, warmView } from "./view.js";
 import { bindInput, camera, clear, controls, followCrowd } from "./input.js";
 import { enable, play, cue, preloadAudio, unlockAudio } from "./audio.js";
 import { enroll, submission } from "./ranking.js";
@@ -17,6 +18,7 @@ const el = {
   announce: $("#announce"),
   damage: $("#damage"),
   vitals: $("#vitals"),
+  heroBadge: $("#heroBadge"),
   cutin: $("#cutin"),
   cutinTitle: $("#cutin b"),
   ticker: $("#ticker"),
@@ -32,7 +34,6 @@ const el = {
   lesson: $("#lesson"),
   field: $("#field"),
   danger: $("#danger"),
-  skillSmall: $('[data-act="skill"] small'),
   energy: $("#energy"),
   arts: $(".arts"),
   countdown: $("#countdown"),
@@ -46,6 +47,7 @@ const el = {
   failure: $("#failure"),
   result: $("#result"),
   resultTitle: $("#result h2"),
+  resultHero: $("#resultHero"),
   total: $("#total"),
   count: $("#count"),
   best: $("#best"),
@@ -54,14 +56,42 @@ const el = {
   personal: $("#personal"),
   share: $("#share"),
   info: $("#info"),
+  heroCards: [...document.querySelectorAll(".heroCard")],
+  heroTitle: $("#heroTitle"),
+  heroHp: $("#heroHp"),
+  heroSummary: $("#heroSummary"),
+  statPower: $("#statPower"),
+  statRange: $("#statRange"),
+  statSpeed: $("#statSpeed"),
+  statGuard: $("#statGuard"),
+  comboSteps: $("#comboSteps"),
+  moveName: $("#moveName"),
+  hintLBox: $("#hintLBox"),
+  hintHBox: $("#hintHBox"),
+  hintL: $("#hintL"),
+  hintH: $("#hintH"),
+  artNames: {
+    beam: $("#artBeamName"),
+    heal: $("#artHealName"),
+    ult: $("#artUltName"),
+  },
+  artChips: {
+    beam: $('[data-art="beam"]'),
+    heal: $('[data-art="heal"]'),
+    ult: $('[data-art="ult"]'),
+  },
   btn: {
-    attack: $('[data-act="attack"]'),
+    light: $('[data-act="light"]'),
+    heavy: $('[data-act="heavy"]'),
     dash: $('[data-act="dash"]'),
-    beam: $('[data-act="beam"]'),
-    heal: $('[data-act="heal"]'),
-    ult: $('[data-act="ult"]'),
+    shot: $('[data-act="shot"]'),
   },
 };
+
+let selectedHero = DEFAULT_HERO;
+try {
+  selectedHero = heroId(localStorage.getItem("joya.hero")) ?? DEFAULT_HERO;
+} catch (e) { console.info("Hero preference unavailable", e.name); }
 
 let b, view, ticket, last, frameId, combat = false, muted = false, announcement, victory, countdown, lesson, best;
 let prevHud = {}, starting = false, startGen = 0;
@@ -71,6 +101,31 @@ try {
   if (Array.isArray(times) && times.length === GOAL && times.every(Number.isSafeInteger)) best = times;
 } catch (e) { console.info("No local best", e.name); }
 const difference = ms => (ms > 0 ? "＋" : ms < 0 ? "−" : "±") + (Math.abs(ms) / 1000).toFixed(3) + "秒";
+
+function selectHero(id, shouldWarm = false) {
+  const valid = heroId(id) ?? DEFAULT_HERO;
+  selectedHero = valid;
+  const h = getHero(valid);
+  for (const card of el.heroCards) {
+    const active = card.dataset.hero === valid;
+    card.classList.toggle("active", active);
+    card.setAttribute("aria-checked", String(active));
+  }
+  setText(el.heroTitle, `${h.name} — ${h.title}（${h.weapon}）`);
+  setText(el.heroHp, `HP ${h.maxHp}`);
+  setText(el.heroSummary, h.summary);
+  el.statPower.style.setProperty("--v", (h.ratings.power * 20) + "%");
+  el.statRange.style.setProperty("--v", (h.ratings.range * 20) + "%");
+  el.statSpeed.style.setProperty("--v", (h.ratings.speed * 20) + "%");
+  el.statGuard.style.setProperty("--v", (h.ratings.guard * 20) + "%");
+  el.title.dataset.hero = valid;
+  try { localStorage.setItem("joya.hero", valid); } catch {}
+  if (shouldWarm) warmHeroAsync(valid);
+}
+
+for (const card of el.heroCards) {
+  card.onclick = () => selectHero(card.dataset.hero, true);
+}
 
 {
   const frag = document.createDocumentFragment();
@@ -104,48 +159,54 @@ function announce(message, kind = "", duration = 1550) {
 }
 
 function effects(event) {
+  const hid = b.heroId;
   if (event.type === "slash") {
     for (const e of event.hits) if (e.hp <= 0) e.delusion = delusions[(e.id - 1) % delusions.length];
   }
   view.react(event, b);
   if (event.type === "wave") {
     announce("大鐘襲来", "major", 970);
-    cue("gong");
+    cue("gong", 0, hid);
   } else if (event.type === "echo") {
-    cue("ult");
+    cue("ult", 0, hid);
   } else if (event.type === "hurt") {
-    cue("hurt");
-    animate(el.damage, [{ opacity: .78 }, { opacity: 0 }], 360);
+    cue(event.armored ? "armor" : "hurt", 0, hid);
+    animate(el.damage, event.armored
+      ? [{ boxShadow: "inset 0 0 4vw #ffbe3b", opacity: .55 }, { opacity: 0 }]
+      : [{ opacity: .78 }, { opacity: 0 }], 340);
   } else if (event.type === "perfect") {
-    announce("ジャスト回避　＋24", "perfect", 500);
+    const gain = Math.round(24 * b.hero.energyGain);
+    announce(`ジャスト回避　＋${gain}`, "perfect", 520);
     animate(el.damage, [{ boxShadow: "inset 0 0 5vw #3fdaff", opacity: .62 }, { boxShadow: "inset 0 0 1vw #64faff", opacity: 0 }], 370);
-    cue("hit", 4);
+    cue("hit", 4, hid);
   } else if (event.type === "heal") {
     animate(el.vitals, [{ filter: "drop-shadow(0 0 15px #6fffa7)" }, { filter: "none" }], 680);
-  } else if (event.type === "shot") cue("swing");
+  } else if (event.type === "shot") cue("swing", 1, hid);
   else if (event.type === "start") {
-    const art = arts[event.name];
+    const art = b.hero.arts[event.name];
     if (art) {
       clearTimeout(announcement);
       el.announce.textContent = "";
       el.cutin.className = event.name;
+      el.cutin.dataset.hero = hid;
       el.cutin.style.animationDuration = art.windup + "s";
       el.cutinTitle.textContent = art.title;
       el.cutin.hidden = false;
       prevHud.cutinHidden = false;
-      if (event.name !== "ult") cue("hit", event.name === "heal" ? 5 : 2);
-    } else if (event.name === "skill") {
-      announce("月　輪");
+      cue("art", 0, hid);
+      if (event.name !== "ult") cue("hit", event.name === "heal" ? 5 : 2, hid);
+    } else if (event.name === "llh" || event.name === "lllh") {
+      announce(event.title, "", 760);
     }
-  } else if (event.type === "dash") cue("dash");
+  } else if (event.type === "dash") cue("dash", 0, hid);
   else if (event.type === "slash") {
     const count = b.kills.length, down = event.hits.filter(e => e.hp <= 0).length;
     if (event.move.name !== "ult") {
-      if (event.move.name !== "shot") cue("swing");
-      if (event.hits.length) cue("hit", b.step);
+      if (event.move.name !== "shot") cue(event.move.sfx === "wide" ? "wide" : event.move.sfx === "heavy" ? "heavy" : "swing", b.step, hid);
+      if (event.hits.length) cue(event.move.sfx === "heavy" || event.move.sfx === "wide" ? "heavy" : "hit", b.step, hid);
     }
     if (down) {
-      if (b.energy === 100 && !el.btn.ult.classList.contains("ready")) announce("奥義　開眼");
+      if (b.energy === 100 && !el.artChips.ult.classList.contains("ready")) announce("奥義　開眼");
       el.ticker.textContent = "✦　" + event.hits.find(e => e.delusion).delusion + "　消滅　／　残り " + (GOAL - count) + " 体　✦";
       animate(el.ticker, [{ opacity: .2, translate: "0 13px" }, { opacity: 1, translate: "0 0" }], 220);
       animate(el.comboNum, [{ scale: "1.35" }, { scale: 1 }], 180);
@@ -155,7 +216,6 @@ function effects(event) {
 
 function setText(node, value) {
   const s = String(value);
-  // Mutate the existing Text node in place to avoid creating/GCing 60 Text nodes per second.
   if (node.firstChild?.nodeType === 3) {
     if (node.firstChild.nodeValue !== s) node.firstChild.nodeValue = s;
   } else if (node.textContent !== s) {
@@ -163,11 +223,25 @@ function setText(node, value) {
   }
 }
 
+function renderComboSteps(route) {
+  if (!route) {
+    el.comboSteps.innerHTML = '<span class="idle">弱・強を組み合わせて技を変化</span>';
+    return;
+  }
+  let html = "";
+  for (let i = 0; i < route.length; i++) {
+    const ch = route[i];
+    if (i) html += '<i class="sep">›</i>';
+    html += `<em class="pip ${ch === "L" ? "l" : "h"}">${ch === "L" ? "弱" : "強"}</em>`;
+  }
+  el.comboSteps.innerHTML = html;
+}
+
 function hud() {
   if (prevHud.hp !== b.hp) {
     prevHud.hp = b.hp;
     setText(el.life, b.hp);
-    el.barFill.style.width = b.hp + "%";
+    el.barFill.style.width = (100 * b.hp / b.maxHp).toFixed(1) + "%";
   }
   const timeText = clock(b.ms);
   if (prevHud.clock !== timeText) {
@@ -177,7 +251,8 @@ function hud() {
   const buffSec = b.boost ? Math.ceil(b.boost) : 0;
   if (prevHud.buffSec !== buffSec) {
     prevHud.buffSec = buffSec;
-    setText(el.buff, buffSec ? "攻撃×2　" + buffSec + "秒" : "");
+    const tag = b.hero.boostArmor ? "剛体・強化" : b.hero.boostAtkSpeed > 1.1 ? "神速・強化" : "強化";
+    setText(el.buff, buffSec ? `${tag}　${buffSec}秒` : "");
   }
   const killCount = b.kills.length;
   const scoreHidden = !best || !killCount;
@@ -201,21 +276,44 @@ function hud() {
     prevHud.combo = b.stats.combo;
     setText(el.comboNum, b.stats.combo);
   }
-  const lessonHidden = !lesson || b.ms > 4800 || !!b.move || !!killCount || b.aiming || !!el.announce.textContent;
+  const lessonHidden = !lesson || b.ms > 5600 || !!killCount || b.aiming || !!el.announce.textContent;
   if (prevHud.lessonHidden !== lessonHidden) {
     prevHud.lessonHidden = lessonHidden;
     el.lesson.hidden = lessonHidden;
   }
   if (lesson) {
     const atkHint = !killCount && !b.move;
-    if (prevHud.atkHint !== atkHint) { prevHud.atkHint = atkHint; el.btn.attack.classList.toggle("hint", atkHint); }
+    if (prevHud.atkHint !== atkHint) {
+      prevHud.atkHint = atkHint;
+      el.btn.light.classList.toggle("hint", atkHint);
+      el.btn.heavy.classList.toggle("hint", atkHint);
+    }
     if (!lesson.dash && b.enemies.some(e => e.cast)) lesson.dash = b.ms + 1800;
-    if (!lesson.beam && b.energy >= 40) lesson.beam = b.ms + 2800;
     const dashHint = lesson.dash > b.ms;
-    const beamHint = lesson.beam > b.ms && b.energy >= 40;
     if (prevHud.dashHint !== dashHint) { prevHud.dashHint = dashHint; el.btn.dash.classList.toggle("hint", dashHint); }
-    if (prevHud.beamHint !== beamHint) { prevHud.beamHint = beamHint; el.btn.beam.classList.toggle("hint", beamHint); }
   }
+
+  // Real-time combo chain & next-input hint display (cached diff update).
+  const activeRoute = b.comboTimer > 0 ? b.comboRoute : "";
+  if (prevHud.comboRoute !== activeRoute) {
+    prevHud.comboRoute = activeRoute;
+    renderComboSteps(activeRoute);
+  }
+  const moveTitle = b.lastMoveTimer > 0 ? b.lastMoveTitle : "";
+  if (prevHud.moveTitle !== moveTitle) {
+    prevHud.moveTitle = moveTitle;
+    setText(el.moveName, moveTitle);
+  }
+  const hintsKey = activeRoute + "|" + (b.energy >= 100 ? 3 : b.energy >= 60 ? 2 : b.energy >= 40 ? 1 : 0);
+  if (prevHud.hintsKey !== hintsKey) {
+    prevHud.hintsKey = hintsKey;
+    const hints = b.hints();
+    setText(el.hintL, hints.L.isArt ? `★奥義 ${hints.L.title}` : hints.L.title);
+    setText(el.hintH, hints.H.isArt ? `★奥義 ${hints.H.title}` : hints.H.title);
+    el.hintLBox.classList.toggle("artReady", hints.L.isArt);
+    el.hintHBox.classList.toggle("artReady", hints.H.isArt);
+  }
+
   const cutinHidden = !b.move?.cost || b.move.age >= b.move.windup || b.cleared;
   if (prevHud.cutinHidden !== cutinHidden) {
     prevHud.cutinHidden = cutinHidden;
@@ -243,19 +341,14 @@ function hud() {
       setText(el.danger, dangerText);
     }
   }
-  const cdSec = b.cooldown ? Math.ceil(b.cooldown) : 0;
-  if (prevHud.cdSec !== cdSec) {
-    prevHud.cdSec = cdSec;
-    setText(el.skillSmall, cdSec ? String(cdSec) : "");
-  }
   if (prevHud.energy !== b.energy) {
     prevHud.energy = b.energy;
     setText(el.energy, b.energy);
     el.arts.style.setProperty("--energy", b.energy + "%");
-    for (const name in arts) {
-      const button = el.btn[name], cost = arts[name].cost;
-      button.style.setProperty("--charge", Math.min(100, 100 * b.energy / cost) + "%");
-      button.classList.toggle("ready", b.energy >= cost);
+    for (const name of ["beam", "heal", "ult"]) {
+      const chip = el.artChips[name], cost = b.hero.arts[name].cost;
+      chip.style.setProperty("--charge", Math.min(100, 100 * b.energy / cost) + "%");
+      chip.classList.toggle("ready", b.energy >= cost);
     }
   }
   const dashDim = b.dashWait > 0;
@@ -276,7 +369,7 @@ function frame(now) {
     if (step !== before) {
       setText(el.countdown, ["始め", "壱", "弐", "参"][step]);
       el.countdown.classList.toggle("go", step === 0);
-      cue(step ? "hit" : "gong", step);
+      cue(step ? "hit" : "gong", step, b.heroId);
     }
     if (countdown > 0) {
       view.frame(b, Math.min(.1, elapsed), camera.yaw, camera.pitch);
@@ -289,10 +382,12 @@ function frame(now) {
   const dt = Math.min(.1, elapsed);
   const inputNow = performance.now();
   let remaining = dt;
+  let firstTick = true;
   while (remaining > 0 && b.hp && !b.cleared) {
     const tick = Math.min(1 / 120, remaining);
-    // Limit physics catch-up, but a slow frame must still count against the time.
-    b.update(tick, controls(b, inputNow), tick * elapsed / dt);
+    // Consume queued click edges on the first substep only so high-dt frames never double-fire a click.
+    b.update(tick, controls(b, inputNow, firstTick), tick * elapsed / dt);
+    firstTick = false;
     remaining -= tick;
   }
   for (const event of b.events) effects(event);
@@ -302,7 +397,7 @@ function frame(now) {
       el.field.classList.add("cleared");
       clearTimeout(announcement);
       el.announce.textContent = "";
-      cue("gong");
+      cue("gong", 0, b.heroId);
     }
     victory += dt;
     if (victory >= 1.05 && el.field.classList.replace("cleared", "sunrise")) {
@@ -353,7 +448,14 @@ function home() {
 }
 function beginBattle() {
   el.stop.hidden = false;
-  b = new Battle();
+  b = new Battle(selectedHero);
+  view.setHero(b.heroId);
+  el.field.dataset.hero = b.heroId;
+  el.heroBadge.dataset.hero = b.heroId;
+  setText(el.heroBadge, b.hero.name);
+  setText(el.artNames.beam, b.hero.arts.beam.title);
+  setText(el.artNames.heal, b.hero.arts.heal.title);
+  setText(el.artNames.ult, b.hero.arts.ult.title);
   victory = 0;
   countdown = 2.4;
   prevHud = {};
@@ -364,14 +466,16 @@ function beginBattle() {
   el.field.classList.remove("cleared", "sunrise", "ringing");
   lesson = {};
   try {
-    if (localStorage.getItem("joya.tutorial")) lesson = null;
-    else localStorage.setItem("joya.tutorial", "1");
+    if (localStorage.getItem("joya.tutorial.v2")) lesson = null;
+    else localStorage.setItem("joya.tutorial.v2", "1");
   } catch (e) { console.info("Tutorial state unavailable", e.name); }
   for (const button of document.querySelectorAll(".hint")) button.classList.remove("hint");
   camera.pitch = .51; camera.yaw = camera.manualUntil = 0;
   view.frame(b, 0, camera.yaw, camera.pitch);
   setText(el.ticker, "✦　煩悩　残り 108　✦");
-  setText(el.lesson, matchMedia("(pointer:coarse),(max-width:950px)").matches ? "「斬」を長押しで連続攻撃" : "左クリック長押しで連続攻撃");
+  setText(el.lesson, matchMedia("(pointer:coarse),(max-width:950px)").matches
+    ? "「弱」「強」の組み合わせで技と奥義が変化！"
+    : "左クリック＝弱、右クリック＝強。組み合わせで技と奥義が変化！");
   hud();
   clearTimeout(announcement);
   setText(el.announce, "");
@@ -381,11 +485,10 @@ function beginBattle() {
     return;
   }
   resume();
-  cue("hit", 3);
+  cue("hit", 3, b.heroId);
 }
 async function start() {
   if (starting) return;
-  // Unlock Web Audio synchronously inside the user gesture before any async warmup continuation.
   unlockAudio();
   el.result.close();
   el.field.hidden = false;
@@ -394,7 +497,8 @@ async function start() {
 
   if (view || isViewReady(el.arena)) {
     try {
-      view ??= createView(el.arena);
+      view ??= createView(el.arena, selectedHero);
+      view.setHero(selectedHero);
     } catch (error) {
       console.error("3D initialization", error.name);
       home();
@@ -405,8 +509,6 @@ async function start() {
     return;
   }
 
-  // Early click while background warmup is still running: continue remaining chunks asynchronously
-  // without blocking the click handler, and guard against double-start or navigation away.
   starting = true;
   const gen = ++startGen;
   el.stop.hidden = true;
@@ -415,7 +517,7 @@ async function start() {
   el.countdown.hidden = false;
   setText(el.countdown, "参");
   try {
-    view = await ensureViewReady(el.arena);
+    view = await ensureViewReady(el.arena, selectedHero);
   } catch (error) {
     console.error("3D initialization", error.name);
     if (gen === startGen) {
@@ -436,6 +538,8 @@ function finish() {
   stop();
   const score = b.stats.score.toLocaleString();
   setText(el.resultTitle, b.cleared ? "百八煩悩　浄化" : "討伐失敗");
+  el.resultHero.dataset.hero = b.heroId;
+  setText(el.resultHero, `${b.hero.name}（${b.hero.weapon}）`);
   setText(el.total, score);
   setText(el.count, b.kills.length);
   setText(el.best, b.stats.best);
@@ -456,13 +560,16 @@ function finish() {
   }
   submission(ticket, b.record());
   const share = new URL("https://twitter.com/intent/tweet");
-  const result = b.cleared ? `除夜の鐘108体を ${clock(b.ms)} で討伐！` : `除夜の鐘を${b.kills.length}体討伐。残る煩悩はあと${GOAL - b.kills.length}個！`;
+  const result = b.cleared
+    ? `【${b.hero.name}】で除夜の鐘108体を ${clock(b.ms)} で討伐！`
+    : `【${b.hero.name}】で除夜の鐘を${b.kills.length}体討伐。残る煩悩はあと${GOAL - b.kills.length}個！`;
   share.searchParams.set("text", `${result}　${damage}。最大${b.stats.best}連撃。\n#除夜の鐘無双`);
   share.searchParams.set("url", "https://joya.nayuengin.dev/");
   el.share.href = share.href;
   el.result.showModal();
 }
 
+selectHero(selectedHero, false);
 bindInput(() => combat, pause);
 el.stop.onclick = pause;
 el.resume.onclick = resume;
@@ -477,12 +584,11 @@ window.addEventListener("blur", pause);
 window.addEventListener("resize", () => {
   if (!view || !b || el.field.hidden) return;
   view.resize();
-  // A resize clears the canvas even when the result or pause dialog has stopped the loop.
   if (!combat) view.frame(b, 0, camera.yaw, camera.pitch, victory);
 });
 
-// Warm 3D assets, shaders and audio incrementally after the title screen finishes painting.
+// Warm only the active hero + shared arena assets incrementally after the title screen paints.
 requestAnimationFrame(() => requestAnimationFrame(() => {
   preloadAudio();
-  warmView(el.arena, () => combat);
+  warmView(el.arena, () => combat, selectedHero);
 }));

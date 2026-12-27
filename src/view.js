@@ -1,11 +1,12 @@
 import * as T from "three";
 import {
   bell, bellGeometry, bellOutlineGeometry, bellPose, bellVeilMaterial, copyHeroPose, fanVeilMaterial,
-  lanternGeometry, outlineMaterial, pose, swordsman, swordsmanGhost,
+  heroGhost, heroRig, lanternGeometry, outlineMaterial, pose,
   warmHeroGeometryPart1, warmHeroGeometryPart2,
 } from "./models.js";
+import { getHero } from "./heroes.js";
 import { halo, preloadSkies, stage, warmCourtyardTexture, warmMistTexture, warmSunTexture } from "./stage.js";
-import { GOAL, LIMIT } from "./rules.js";
+import { DEFAULT_HERO, GOAL, LIMIT } from "./rules.js";
 import { effects, warmEffectTexturesPart1, warmEffectTexturesPart2 } from "./effects.js";
 import { telegraphs } from "./telegraphs.js";
 
@@ -35,6 +36,7 @@ let warmRunning = false;
 let warmDone = false;
 let warmUrgent = false;
 let warmStep = 0;
+let warmHeroId = DEFAULT_HERO;
 let warmPromise = null;
 let warmResolve = null;
 let warmReject = null;
@@ -43,8 +45,21 @@ export function isViewReady(canvas) {
   return warmDone && sharedView !== null && sharedViewCanvas === canvas;
 }
 
-export function createView(canvas) {
-  if (sharedView && sharedViewCanvas === canvas) return sharedView;
+// Lazily warm an alternate hero's geometries in two small idle chunks when the user previews/selects it.
+export function warmHeroAsync(heroId) {
+  setTimeout(() => {
+    try { warmHeroGeometryPart1(heroId); } catch {}
+    setTimeout(() => {
+      try { warmHeroGeometryPart2(heroId); } catch {}
+    }, 4);
+  }, 4);
+}
+
+export function createView(canvas, initialHero = DEFAULT_HERO) {
+  if (sharedView && sharedViewCanvas === canvas) {
+    sharedView.setHero(initialHero);
+    return sharedView;
+  }
   if (warmError && sharedViewCanvas === canvas) {
     const err = warmError;
     warmError = null;
@@ -52,7 +67,6 @@ export function createView(canvas) {
   }
 
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-  // Disable synchronous getProgramInfoLog / getShaderInfoLog pipeline stalls in runtime rendering.
   renderer.debug.checkShaderErrors = false;
 
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(54, 1, .08, 140);
@@ -70,8 +84,41 @@ export function createView(canvas) {
     camera.updateProjectionMatrix();
   }
 
-  const hero = swordsman(), glow = halo();
-  scene.add(hero.root);
+  const afterglow = new T.MeshBasicMaterial({
+    color: 0x53eaff, transparent: true, depthWrite: false, blending: T.AdditiveBlending,
+  });
+
+  // On-demand per-hero rig cache: only the active hero is ever constructed on boot.
+  const heroRigs = new Map();
+  const ghostRigs = new Map();
+  let hero = null, ghostRig = null;
+
+  function setHero(heroId = DEFAULT_HERO) {
+    if (hero?.heroId === heroId) return;
+    if (hero) hero.root.visible = false;
+    if (ghostRig) ghostRig.root.visible = false;
+    let nextHero = heroRigs.get(heroId);
+    if (!nextHero) {
+      nextHero = heroRig(heroId);
+      scene.add(nextHero.root);
+      heroRigs.set(heroId, nextHero);
+    }
+    let nextGhost = ghostRigs.get(heroId);
+    if (!nextGhost) {
+      nextGhost = heroGhost(heroId, afterglow);
+      nextGhost.root.visible = false;
+      scene.add(nextGhost.root);
+      ghostRigs.set(heroId, nextGhost);
+    }
+    hero = nextHero;
+    ghostRig = nextGhost;
+    hero.root.visible = true;
+    ghostRig.root.visible = false;
+    afterglow.color.setHex(getHero(heroId).ghostTint);
+  }
+
+  setHero(initialHero);
+  const glow = halo();
   const environment = stage(scene, glow);
 
   const bells = {}, batches = [];
@@ -91,7 +138,6 @@ export function createView(canvas) {
       }
     }
     const ink = instances(scene, bellOutlineGeometry(kind), outlineMaterial, LIMIT * 2);
-    // Pre-allocate instanceColor so USE_INSTANCING_COLOR stays stable from the first frame.
     body.setColorAt(0, initColor);
     near.setColorAt(0, initColor);
     body.count = near.count = ink.count = 0;
@@ -101,14 +147,14 @@ export function createView(canvas) {
   }
 
   const eyes = instances(scene, new T.PlaneGeometry(), new T.MeshBasicMaterial({
-    map: glow, blending: T.AdditiveBlending, transparent: true, depthWrite: false
+    map: glow, blending: T.AdditiveBlending, transparent: true, depthWrite: false,
   }), LIMIT * 2);
   eyes.setColorAt(0, initColor);
   eyes.count = 0;
   eyes.visible = false;
 
   const floorShadow = instances(scene, new T.PlaneGeometry(), new T.MeshBasicMaterial({
-    color: 0x101035, transparent: true, opacity: .86, depthWrite: false, map: glow
+    color: 0x101035, transparent: true, opacity: .86, depthWrite: false, map: glow,
   }), LIMIT * 2 + 24);
   for (let i = 0; i < LIMIT * 2 + 24; i++) floorShadow.setColorAt(i, initColor);
   floorShadow.instanceColor.needsUpdate = true;
@@ -116,12 +162,6 @@ export function createView(canvas) {
   floorShadow.visible = false;
 
   const zones = telegraphs(scene);
-  const afterglow = new T.MeshBasicMaterial({
-    color: 0x53eaff, transparent: true, depthWrite: false, blending: T.AdditiveBlending
-  });
-  const ghostRig = swordsmanGhost(afterglow);
-  ghostRig.root.visible = false;
-  scene.add(ghostRig.root);
 
   const reticle = document.querySelector("#reticle");
   const numbersEl = document.querySelector("#numbers");
@@ -214,19 +254,22 @@ export function createView(canvas) {
       copyHeroPose(hero, ghostRig);
       ghostRig.root.visible = true;
       ghostActive = true;
-      afterglow.opacity = b.slow ? .42 : .21;
+      afterglow.opacity = b.slow ? .46 : .24;
     }
     if (event.type === "impact") zones.impact(event.cast);
-    if (event.type === "hurt" || event.type === "echo") kick = .14;
+    if (event.type === "hurt" || event.type === "echo") kick = event.armored ? .08 : .14;
     if (event.type === "land" && event.bell.heavy) kick = .21;
     if (event.type !== "slash") return;
     const { move, hits } = event;
     const beam = move.name === "beam", shot = move.name === "shot";
-    const area = move.arc === -1;
-    if (hits.length) { kick = shot ? .03 : area ? .14 : .074; flash = shot ? .03 : area ? .1 : .055; }
+    const heavyHit = move.arc === -1 || move.damage >= 100 || beam;
+    if (hits.length) {
+      kick = shot ? .03 : heavyHit ? .14 : .074;
+      flash = shot ? .03 : heavyHit ? .095 : .05;
+    }
     hits.forEach((e, i) => {
       for (const w of words) if (w.e === e) w.t = 0;
-      if (e.hp > 0 && i < 10 && move.name !== "ult") glyph(e, 1.8, e.damage, area || beam ? "critical" : "hit");
+      if (e.hp > 0 && i < 10 && move.name !== "ult") glyph(e, 1.8, Math.round(e.damage), heavyHit ? "critical" : "hit");
       if (e.hp <= 0) {
         if (e.id === GOAL) lastBell = e;
         flying.push({ ...e, age: 0 });
@@ -239,6 +282,7 @@ export function createView(canvas) {
 
   function frame(b, dt, yaw, pitch, finale = 0) {
     if (previous !== b) {
+      setHero(b.heroId);
       look.set(b.x, 1.12, b.z);
       hero.root.rotation.y = b.facing;
       for (const w of words) releaseWordNode(w.node);
@@ -254,7 +298,6 @@ export function createView(canvas) {
       distance = camera.aspect < .87 ? 10 : 8.1;
     }
     const cutIn = b.move?.name === "ult" && b.move.age < b.move.windup;
-    // The .15 s crush finishes .273 s into the last bell's slow motion.
     if (finale && finale < .75) dt *= .55;
     pose(hero, b, dt, finale);
     const crowd = Math.min(1, b.enemies.length / 22);
@@ -390,7 +433,7 @@ export function createView(canvas) {
       const jitter = reduced.matches ? 0 : .026 * sin(nowMs * .14);
       drawBell(e, {
         x: e.x + jitter, y: k * .24, z: e.z, pitch: -k * .54, yaw: e.angle, roll: k * .32,
-        stretch: 1 - .45 * sin(k * Math.PI), glow: 1
+        stretch: 1 - .45 * sin(k * Math.PI), glow: 1,
       }, e.heavy ? 1.14 : .72);
     }
 
@@ -400,7 +443,7 @@ export function createView(canvas) {
       const labels = [];
       const width = viewW, height = viewH;
       const font = T.MathUtils.clamp(Math.min(width * .021, height * .038), 20, 36);
-      words.sort((a, c) => Number(a.type !== "soul") - Number(c.type !== "soul") || c.t - a.t);
+      words.sort((a, c) => Number(a.type !== "soul") - Number(a.type !== "soul") || c.t - a.t);
       for (let i = 0; i < words.length; i++) {
         const w = words[i];
         w.t -= dt;
@@ -455,7 +498,6 @@ export function createView(canvas) {
       }
     }
 
-    // Use compositor-only overlay opacity instead of full-canvas CSS filter re-rasterization.
     if (flashEl) {
       const mode = reduced.matches ? "" : cutIn ? "cutin" : flash > .005 ? "hit" : "";
       const opacity = mode === "cutin" ? "0.2" : mode === "hit" ? (flash * 2.2).toFixed(3) : "0";
@@ -475,8 +517,6 @@ export function createView(canvas) {
   const allTextures = [glow, ...environment.textures, ...vfx.textures];
   let compiledGroups = 0;
 
-  // Split shader compilation + hidden warm render into 3 small groups so neither title warmup
-  // nor early-click start creates a long blocking task.
   const compileGroups = [
     () => [hero.root, ...environment.warmObjects],
     () => [...batches, zones.batch, ghostRig.root],
@@ -539,18 +579,16 @@ export function createView(canvas) {
     return end >= allTextures.length;
   }
 
-  sharedView = { frame, react, resize, precompile, precompileGroup, initTextureSlice };
+  sharedView = { frame, react, resize, setHero, precompile, precompileGroup, initTextureSlice };
   sharedViewCanvas = canvas;
   return sharedView;
 }
 
-// Incrementally build geometries, procedural textures, WebGL context and shader programs
-// in small asynchronous chunks. If the user clicks Start before warmup finishes, ensureViewReady()
-// continues the remaining chunks with yields instead of blocking the click handler synchronously.
-export function warmView(canvas, shouldPause) {
+export function warmView(canvas, shouldPause, initialHero = DEFAULT_HERO) {
   if (warmDone && sharedView && sharedViewCanvas === canvas) return warmPromise ?? Promise.resolve(sharedView);
   if (warmRunning && sharedViewCanvas === canvas) return warmPromise;
   sharedViewCanvas = canvas;
+  warmHeroId = initialHero;
   warmRunning = true;
   warmDone = false;
   warmError = null;
@@ -561,13 +599,12 @@ export function warmView(canvas, shouldPause) {
     warmResolve = resolve;
     warmReject = reject;
   });
-  // Prevent unhandled rejection if WebGL2 fails during idle warmup before the user clicks Start.
   warmPromise.catch(() => {});
 
   const steps = [
     () => { preloadSkies(); },
-    () => { warmHeroGeometryPart1(); },
-    () => { warmHeroGeometryPart2(); },
+    () => { warmHeroGeometryPart1(warmHeroId); },
+    () => { warmHeroGeometryPart2(warmHeroId); },
     () => { bellGeometry("circle"); bellOutlineGeometry("circle"); },
     () => { bellGeometry("line"); bellOutlineGeometry("line"); },
     () => { bellGeometry("fan"); bellOutlineGeometry("fan"); },
@@ -577,7 +614,7 @@ export function warmView(canvas, shouldPause) {
     () => { warmMistTexture(); warmSunTexture(); },
     () => { warmEffectTexturesPart1(); },
     () => { warmEffectTexturesPart2(); },
-    () => { createView(canvas); },
+    () => { createView(canvas, warmHeroId); },
     () => {
       if (!sharedView) return;
       const done = sharedView.initTextureSlice(texCursor, 4);
@@ -642,13 +679,19 @@ export function warmView(canvas, shouldPause) {
   return warmPromise;
 }
 
-export function ensureViewReady(canvas) {
-  if (isViewReady(canvas)) return Promise.resolve(sharedView);
+export function ensureViewReady(canvas, selectedHero = DEFAULT_HERO) {
+  if (isViewReady(canvas)) {
+    sharedView.setHero(selectedHero);
+    return Promise.resolve(sharedView);
+  }
   if (warmError && sharedViewCanvas === canvas) {
     const err = warmError;
     warmError = null;
     return Promise.reject(err);
   }
   warmUrgent = true;
-  return warmView(canvas);
+  return warmView(canvas, undefined, selectedHero).then(v => {
+    v.setHero(selectedHero);
+    return v;
+  });
 }

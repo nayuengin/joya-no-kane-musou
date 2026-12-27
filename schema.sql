@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS trials (
   ticket TEXT NOT NULL UNIQUE,
   started INTEGER NOT NULL,
   name TEXT CHECK (name IS NULL OR length(name) BETWEEN 1 AND 12),
+  hero TEXT CHECK (hero IS NULL OR hero IN ('kitsune', 'oni', 'tengu', 'miko')),
   score INTEGER, count INTEGER, best INTEGER, ms INTEGER,
   CHECK (name IS NULL OR (score > 0 AND count = 108 AND count >= best AND best >= 1 AND ms >= 3000))
 );

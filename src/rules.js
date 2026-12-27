@@ -1,5 +1,15 @@
 export const LIMIT = 30;
 export const GOAL = 108;
+export const HERO_IDS = ["kitsune", "oni", "tengu", "miko"];
+export const DEFAULT_HERO = "kitsune";
+
+export function heroId(input) {
+  if (input === undefined || input === null || input === "") return DEFAULT_HERO;
+  if (typeof input !== "string") return null;
+  const id = input.trim().toLowerCase();
+  return HERO_IDS.includes(id) ? id : null;
+}
+
 export const clock = ms => Math.floor(ms/60000) + ":" + String(Math.floor(ms/1000)%60).padStart(2,"0")
   + "." + String(ms%1000).padStart(3,"0");
 export const wave = ms => 1 + Math.floor(ms / 15000);

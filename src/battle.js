@@ -1,36 +1,25 @@
-import { arrivals, DUEL_DELAY, GOAL, REFILL, summarize, wave } from "./rules.js";
+import { arrivals, DEFAULT_HERO, DUEL_DELAY, GOAL, heroId, REFILL, summarize, wave } from "./rules.js";
+import { getHero, getMove, HEROES, nextComboHints, resolveCombo } from "./heroes.js";
 
-export const arts = {
-  ult:  { title:"百八響", cost:100, duration:1.04, windup:.5, reach:36, damage:1080, arc:-1 },
-  beam: { title:"天破", cost:40, duration:.76, windup:.4, reach:36, damage:420, width:2.65 },
-  heal: { title:"迎春", cost:60, duration:.56, windup:.3 },
-};
-const moves = {
-  one:   { duration:.31, windup:.095, reach:3.3, damage:42, arc:-.18 },
-  two:   { duration:.33, windup:.105, reach:3.6, damage:54, arc:-.4 },
-  three: { duration:.49, windup:.17, reach:4.4, damage:102, arc:-1 },
-  skill: { duration:.59, windup:.26, reach:8, damage:148, arc:-1 },
-  shot:  { duration:.33, windup:.105, reach:26, damage:72 },
-  ...arts,
-};
+export const arts = HEROES[DEFAULT_HERO].arts;
 
 // The reticle and the hit test use the same frozen origin, direction and dimensions.
 const patterns = {
-  circle: { range:1.55, radius:2.45, delay:.88, damage:13, tint:0xffffff },
-  fan:    { range:4, radius:5.8, cos:.67, delay:1, damage:17, tint:0xff8ac8 },
-  line:   { range:9, radius:12, width:1.18, delay:.96, damage:15, tint:0x97aeff },
-  donut:  { range:5, radius:6.6, hole:2.4, delay:1.14, damage:22, tint:0xffc259 },
+  circle: { range: 1.55, radius: 2.45, delay: .88, damage: 13, tint: 0xffffff },
+  fan:    { range: 4, radius: 5.8, cos: .67, delay: 1, damage: 17, tint: 0xff8ac8 },
+  line:   { range: 9, radius: 12, width: 1.18, delay: .96, damage: 15, tint: 0x97aeff },
+  donut:  { range: 5, radius: 6.6, hole: 2.4, delay: 1.14, damage: 22, tint: 0xffc259 },
 };
-const order = ["circle","fan","circle","line","circle","donut","circle","fan"];
-const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
+const order = ["circle", "fan", "circle", "line", "circle", "donut", "circle", "fan"];
+const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 function inside(cast, p) {
-  const x=p.x-cast.x, z=p.z-cast.z;
-  const forward=x*Math.sin(cast.angle)+z*Math.cos(cast.angle);
-  if (cast.width) return forward>=0 && forward<=cast.radius &&
-    Math.abs(x*Math.cos(cast.angle)-z*Math.sin(cast.angle))<=cast.width;
-  const d=Math.hypot(x,z);
-  return d<=cast.radius && d>=(cast.hole||0) && (!cast.cos || forward>=cast.cos*d);
+  const x = p.x - cast.x, z = p.z - cast.z;
+  const forward = x * Math.sin(cast.angle) + z * Math.cos(cast.angle);
+  if (cast.width) return forward >= 0 && forward <= cast.radius &&
+    Math.abs(x * Math.cos(cast.angle) - z * Math.sin(cast.angle)) <= cast.width;
+  const d = Math.hypot(x, z);
+  return d <= cast.radius && d >= (cast.hole || 0) && (!cast.cos || forward >= cast.cos * d);
 }
 
 function confine(object, radius) {
@@ -43,9 +32,12 @@ function confine(object, radius) {
 
 export class Battle {
   x = 0; y = 0; z = 0; vy = 0; facing = Math.PI;
-  hp = 100; hitsTaken = 0; energy = 0; cooldown = 0; invincible = 0;
+  heroId = DEFAULT_HERO; hero = HEROES[DEFAULT_HERO];
+  maxHp = 100; hp = 100; hitsTaken = 0; energy = 0; cooldown = 0; invincible = 0;
   sprint = 0; dashWait = 0; freeze = 0; slow = 0; boost = 0;
   stride = 0; running = 0; brace = 0; step = 0; chain = 0;
+  comboRoute = ""; comboTimer = 0; lastMoveTitle = ""; lastMoveTimer = 0;
+  attackQueue = []; dashBuffer = 0; jumpBuffer = 0;
   move = null; elapsed = 0; active = 0; ms = 0;
   enemies = []; shots = []; kills = []; events = [];
   stats = summarize([]);
@@ -53,282 +45,523 @@ export class Battle {
   recoil = 0; enemyTime = 0; echo = null;
   aim = Math.PI; aiming = false; target = null; danger = Infinity;
 
-  constructor() {
-    for (const [x,z] of [[0,-4],[-1.5,-4.3],[1.6,-4.2],[-4,-2],[5,1],[3,7],[-7,5],[1,-10]]) {
-      this.spawn(x,z);
+  constructor(selectedHero = DEFAULT_HERO) {
+    const id = heroId(selectedHero) ?? DEFAULT_HERO;
+    this.heroId = id;
+    this.hero = getHero(id);
+    this.maxHp = this.hero.maxHp;
+    this.hp = this.maxHp;
+    for (const [x, z] of [[0, -4], [-1.5, -4.3], [1.6, -4.2], [-4, -2], [5, 1], [3, 7], [-7, 5], [1, -10]]) {
+      this.spawn(x, z);
     }
   }
 
   get cleared() { return this.kills.length === GOAL; }
-  record() { return { ms: this.ms, kills: this.kills }; }
+  record() { return { ms: this.ms, kills: this.kills, hero: this.heroId }; }
+  hints() { return nextComboHints(this.hero, this.comboTimer > 0 ? this.comboRoute : "", this.energy); }
 
   spawn(x, z, kind = order[this.serial % order.length], heavy = false, drop = 0) {
     const id = ++this.serial;
     const speed = Math.min(6.3, 1.8 + this.wave * .33 + id % 5 * .15);
-    const tier = Math.max(this.wave,1+Math.floor(this.kills.length/27));
-    const hp = id===GOAL ? 460 : (tier === 1 ? 42 : 98 + (Math.min(6,tier) - 2) * 16) * (heavy ? 3 : 1);
-    this.enemies.push({ x, z, id, kind, tint:patterns[kind].tint, heavy, drop, hp, max:hp, speed, vx:0, vz:0,
-      angle:Math.atan2(this.x-x,this.z-z), stun:0, cast:null, impact:null, wait:0 });
+    const tier = Math.max(this.wave, 1 + Math.floor(this.kills.length / 27));
+    const hp = id === GOAL ? 460 : (tier === 1 ? 42 : 98 + (Math.min(6, tier) - 2) * 16) * (heavy ? 3 : 1);
+    this.enemies.push({
+      x, z, id, kind, tint: patterns[kind].tint, heavy, drop, hp, max: hp, speed, vx: 0, vz: 0,
+      angle: Math.atan2(this.x - x, this.z - z), stun: 0, cast: null, impact: null, wait: 0,
+    });
   }
 
   replenish() {
-    if (this.serial===GOAL) return;
-    if (this.kills.length===GOAL-1) {
-      if (this.ms-this.kills.at(-1)<DUEL_DELAY) return;
-      const angle=Math.atan2(-this.x,-this.z);
-      this.spawn(this.x+Math.sin(angle)*5,this.z+Math.cos(angle)*5,"fan",true,.4);
-      this.events.push({type:"wave"});
+    if (this.serial === GOAL) return;
+    if (this.kills.length === GOAL - 1) {
+      if (this.ms - this.kills.at(-1) < DUEL_DELAY) return;
+      const angle = Math.atan2(-this.x, -this.z);
+      this.spawn(this.x + Math.sin(angle) * 5, this.z + Math.cos(angle) * 5, "fan", true, .4);
+      this.events.push({ type: "wave" });
       return;
     }
-    while (this.ms>=this.next) {
-      const count=arrivals(this.next,this.kills.length,this.enemies.length);
-      this.next+=REFILL;
-      for (let i=0;i<count;i++) {
-        const group=Math.floor(this.serial/5)*2.39996;
-        const a=this.serial*2.39996;
-        const radius=5.5+this.serial%3*.9;
-        const spot={x:this.x+Math.sin(group)*radius+Math.sin(a)*1.5,
-          z:this.z+Math.cos(group)*radius+Math.cos(a)*1.5};
-        confine(spot,15);
-        const heavy=(this.serial+1)%36===0;
-        this.spawn(spot.x,spot.z,heavy?"donut":undefined,heavy,.4);
-        if (heavy) this.events.push({type:"wave"});
+    while (this.ms >= this.next) {
+      const count = arrivals(this.next, this.kills.length, this.enemies.length);
+      this.next += REFILL;
+      for (let i = 0; i < count; i++) {
+        const group = Math.floor(this.serial / 5) * 2.39996;
+        const a = this.serial * 2.39996;
+        const radius = 5.5 + this.serial % 3 * .9;
+        const spot = {
+          x: this.x + Math.sin(group) * radius + Math.sin(a) * 1.5,
+          z: this.z + Math.cos(group) * radius + Math.cos(a) * 1.5,
+        };
+        confine(spot, 15);
+        const heavy = (this.serial + 1) % 36 === 0;
+        this.spawn(spot.x, spot.z, heavy ? "donut" : undefined, heavy, .4);
+        if (heavy) this.events.push({ type: "wave" });
       }
     }
   }
 
   aimAt(angle) {
-    this.aim=angle;
-    this.target=null;
-    let best=.93;
+    this.aim = angle;
+    this.target = null;
+    const shotReach = this.hero.moves.shot.reach;
+    let best = .93;
     for (const e of this.enemies) {
-      if(e.drop) continue;
-      const direction=Math.atan2(e.x-this.x,e.z-this.z);
-      const alignment=Math.cos(direction-angle)-distance(e,this)*.001;
-      if (alignment>best && distance(e,this)<=moves.shot.reach) {
-        best=alignment;
-        this.aim=direction;
-        this.target=e;
+      if (e.drop) continue;
+      const direction = Math.atan2(e.x - this.x, e.z - this.z);
+      const alignment = Math.cos(direction - angle) - distance(e, this) * .001;
+      if (alignment > best && distance(e, this) <= shotReach) {
+        best = alignment;
+        this.aim = direction;
+        this.target = e;
       }
     }
   }
 
-  attack(name) {
-    const move = moves[name];
-    let step=0;
-    if (name==="beam" || name==="shot") this.facing=this.aim;
-    else if (!move.cost) {
-      let closest = move.reach + 1;
-      for (const e of this.enemies) {
-        if(e.drop) continue;
-        const d = distance(this,e);
-        if (d < closest) {
-          this.facing = Math.atan2(e.x - this.x, e.z - this.z);
-          closest = d;
+  findTargetFor(move) {
+    const searchReach = Math.max((move.reach || 4) + 1.4, (move.lunge || 0) + 2.8);
+    let closest = searchReach;
+    let found = null;
+    for (const e of this.enemies) {
+      if (e.drop) continue;
+      const d = distance(this, e);
+      if (d < closest) {
+        closest = d;
+        found = e;
+      }
+    }
+    return { enemy: found, dist: closest };
+  }
+
+  attack(name, nextRoute = null, aimOverride = null) {
+    const def = getMove(this.hero, name);
+    if (!def) return;
+    let step = 0;
+    if (name === "shot") {
+      // Always fire along the committed aim direction (never snap behind the player).
+      this.facing = aimOverride ?? this.aim;
+    } else if (name === "beam") {
+      if (aimOverride !== null) this.facing = aimOverride;
+      else if (this.aiming || this.target) this.facing = this.aim;
+      else {
+        const { enemy } = this.findTargetFor({ reach: def.reach });
+        this.facing = enemy ? Math.atan2(enemy.x - this.x, enemy.z - this.z) : this.aim;
+      }
+      if (def.lunge) step = def.lunge;
+    } else if (!def.cost) {
+      const { enemy, dist } = this.findTargetFor(def);
+      if (enemy) this.facing = Math.atan2(enemy.x - this.x, enemy.z - this.z);
+      if (def.lunge < 0) {
+        step = def.lunge; // Backward evasive step (e.g. Miko L-H).
+      } else if (def.lunge > 0) {
+        step = enemy ? Math.min(def.lunge, Math.max(.4, dist - 1.55)) : def.lunge * .72;
+      } else if (enemy && dist <= 4.6) {
+        step = Math.max(0, dist - 1.72);
+      }
+    }
+    const move = {
+      name,
+      age: 0,
+      step,
+      hitIndex: 0,
+      hitsCount: def.hits || 1,
+      ...def,
+      heroId: this.heroId,
+    };
+    this.move = move;
+    if (nextRoute !== null) {
+      this.comboRoute = nextRoute;
+      this.comboTimer = nextRoute ? Math.max(.95, move.duration + .55) : 0;
+    }
+    if (name === "l1") this.step = 0;
+    else if (name === "l2") this.step = 1;
+    else if (name === "l3") this.step = 2;
+    else this.step = 2;
+    this.lastMoveTitle = def.title || "";
+    this.lastMoveTimer = Math.max(.9, move.duration + .35);
+    if (move.cost) {
+      this.energy = Math.max(0, this.energy - move.cost);
+      this.invincible = Math.max(this.invincible, move.duration + .18);
+    } else if (this.boost && move.damage) {
+      move.damage = Math.round(move.damage * this.hero.boostMult);
+    }
+    this.events.push({ type: "start", name, title: move.title, isArt: !!move.cost, heroId: this.heroId });
+  }
+
+  triggerCombo(btn) {
+    const route = this.comboTimer > 0 ? this.comboRoute : "";
+    const resolved = resolveCombo(this.hero, route, btn, this.energy);
+    if (!resolved) return false;
+    this.attack(resolved.move, resolved.nextRoute);
+    return true;
+  }
+
+  queueAttack(kind, aimAngle = null) {
+    // Keep up to 3 buffered inputs in strict FIFO order (supports full 3-hit chords like H-H-L even during dodge).
+    const m = this.move;
+    const rate = this.boost && m && !m.cost ? this.hero.boostAtkSpeed : 1;
+    const toCancel = m && !m.cost ? Math.max(0, ((m.cancelAt ?? m.duration) - m.age) / rate) : this.sprint;
+    const ttl = Math.min(.72, Math.max(.34, toCancel + .20));
+    if (this.attackQueue.length >= 3) this.attackQueue.shift();
+    this.attackQueue.push({ kind, ttl, aim: aimAngle });
+  }
+
+  spawnProjectiles(originAngle, spec, move) {
+    const count = spec.count || 1;
+    const spread = spec.spread || 0;
+    const splash = spec.splash || 0;
+    const speed = spec.speed || 28;
+    const reach = spec.reach || 24;
+    const dmg = Math.round((spec.damage ?? move.damage) * (this.boost && !move.cost ? this.hero.boostMult : 1));
+    // Sub-projectiles never re-award the parent finisher's energyBonus.
+    const projMove = { ...move, damage: dmg, reach, shotSplash: splash, energyBonus: 0, isProjectile: true };
+    for (let i = 0; i < count; i++) {
+      const offset = spec.fullRing
+        ? i * (Math.PI * 2 / count)
+        : (i - (count - 1) / 2) * spread;
+      const angle = originAngle + offset;
+      this.shots.push({
+        x: this.x - .32 * Math.cos(angle),
+        z: this.z + .32 * Math.sin(angle),
+        angle,
+        left: reach,
+        speed,
+        splash,
+        move: projMove,
+        heroId: this.heroId,
+      });
+    }
+  }
+
+  hit(move, hits, finalHit = true) {
+    const hitsPerMove = move.hitsCount || 1;
+    const cap = move.isProjectile ? 44 : 88 / hitsPerMove;
+    for (const e of hits) {
+      const d = distance(e, this) || .001;
+      const basePush = move.push ?? (move.damage >= 100 ? 12 : 2.5);
+      const push = finalHit ? basePush : basePush * .22;
+      // The last bell braces through hits, then exposes its core as it swings.
+      let dealt = move.damage;
+      if (e.id === GOAL && move.name !== "ult") {
+        if (e.exposed) {
+          dealt = move.damage * 2;
+        } else {
+          // Enforce a fair per-window damage cap while bracing so multi-projectiles cannot bypass the duel.
+          if (this.active - (e.braceAt || -1) > .24) { e.braceAt = this.active; e.braceUsed = 0; }
+          const room = Math.max(0, 88 - (e.braceUsed || 0));
+          dealt = Math.min(cap, move.damage, room);
+          e.braceUsed = (e.braceUsed || 0) + dealt;
         }
       }
-      if(closest<move.reach+1 && closest<=4.5) step=Math.max(0,closest-1.72);
-    }
-    this.move = { name, age:0, step, ...move };
-    if (name === "skill") { this.cooldown = 6; this.invincible = .52; }
-    if (move.cost) {
-      this.energy-=move.cost;
-      this.invincible=move.duration+.18;
-    } else if (this.boost) this.move.damage*=2;
-    this.events.push({ type:"start", name });
-  }
-
-  hit(move,hits) {
-    for (const e of hits) {
-      const d=distance(e,this)||.001, push=move.damage>=100?13:2;
-      // The last bell braces through hits, then exposes its core as it swings.
-      e.damage=e.id===GOAL && move.name!=="ult"
-        ? (e.exposed ? move.damage*2 : Math.min(88,move.damage)) : move.damage;
-      e.hp-=e.damage;
-      if(e.id!==GOAL){
-        e.vx=(e.x-this.x)/d*push;
-        e.vz=(e.z-this.z)/d*push;
-        e.stun=.27;
-        e.cast=null;
-        e.impact=null;
+      e.damage = dealt;
+      e.hp -= e.damage;
+      if (e.id !== GOAL) {
+        if (move.pull && d > 1.85) {
+          const pullStrength = Math.min(d - 1.5, move.pull);
+          e.vx = (this.x - e.x) / d * pullStrength * 3.1;
+          e.vz = (this.z - e.z) / d * pullStrength * 3.1;
+        } else {
+          e.vx = (e.x - this.x) / d * push;
+          e.vz = (e.z - this.z) / d * push;
+        }
+        e.stun = move.launch ? .42 : .27;
+        e.launched = !!move.launch;
+        e.cast = null;
+        e.impact = null;
       }
-      if (e.hp<=0) this.kills.push(this.ms);
+      if (e.hp <= 0) this.kills.push(this.ms);
     }
     if (hits.length) {
+      const effectiveHits = hits.filter(e => e.damage > 0);
       this.enemies = this.enemies.filter(e => e.hp > 0);
       this.stats = summarize(this.kills);
-      if (!move.cost) this.energy = Math.min(100, this.energy + hits.length * 8 + 2);
-      if (move.name!=="ult") {
-        const stop=move.name==="shot"?.02:move.name==="one"||move.name==="two"?.042:.087;
-        this.freeze=Math.max(this.freeze,stop+(hits.some(e=>e.hp<=0)?.024:0));
+      if (!move.cost && effectiveHits.length) {
+        const hitGain = (move.isProjectile ? 4.5 : 7.5 / Math.sqrt(hitsPerMove)) * effectiveHits.length;
+        const bonus = finalHit ? (move.energyBonus || 0) + (move.isProjectile ? 0 : 2) : 1;
+        this.energy = Math.min(100, Math.round(this.energy + (hitGain + bonus) * this.hero.energyGain));
+      }
+      if (move.name !== "ult" && effectiveHits.length) {
+        const stop = move.hitstop ?? (move.name === "shot" ? .02 : .045);
+        const scaled = finalHit ? stop : stop * .55;
+        this.freeze = Math.max(this.freeze, scaled + (effectiveHits.some(e => e.hp <= 0) ? .02 : 0));
       }
     }
-    this.events.push({ type:"slash", hits, move });
+    this.events.push({ type: "slash", hits, move, finalHit, heroId: this.heroId });
   }
 
-  strike(m) {
-    if (m.name==="heal") {
-      this.hp=Math.min(100,this.hp+35);
-      this.boost=6;
-      this.events.push({type:"heal"});
+  strike(m, hitIdx = 0) {
+    const finalHit = hitIdx >= (m.hitsCount || 1) - 1;
+    if (m.name === "heal") {
+      this.hp = Math.min(this.maxHp, this.hp + (m.heal || 35));
+      this.boost = this.hero.boostDuration;
+      this.events.push({ type: "heal", heroId: this.heroId });
       return;
     }
-    if (m.name==="shot") {
-      this.shots.push({x:this.x-.4*Math.cos(this.facing),z:this.z+.4*Math.sin(this.facing),
-        angle:this.facing,left:m.reach,move:m});
-      this.events.push({type:"shot"});
+    if (m.name === "shot") {
+      const bonusSplash = this.heroId === "miko" && this.boost ? .9 : 0;
+      this.spawnProjectiles(this.facing, {
+        count: m.shotCount || 1,
+        spread: m.shotSpread || 0,
+        reach: m.reach,
+        speed: m.shotSpeed || 28,
+        damage: m.damage / (this.boost ? this.hero.boostMult : 1),
+        splash: (m.shotSplash || 0) + bonusSplash,
+      }, m);
+      this.events.push({ type: "shot", heroId: this.heroId });
       return;
     }
-    if (m.name==="ult") {
-      this.echo={x:this.x,z:this.z,move:m,radius:0,last:this.serial};
-      this.events.push({type:"echo"});
+    if (m.name === "ult") {
+      if (m.heal) this.hp = Math.min(this.maxHp, this.hp + m.heal);
+      this.echo = { x: this.x, z: this.z, move: m, radius: 0, last: this.serial, speed: m.waveSpeed || 40 };
+      this.events.push({ type: "echo", heroId: this.heroId });
       return;
     }
-    // The blade turns toward the closest hit after testing the original arc.
-    if(m.name==="one" || m.name==="two" || m.name==="three") {
-      m.sweep={x:this.x,z:this.z,angle:this.facing};
+    if (m.fanShots && hitIdx === 0) {
+      this.spawnProjectiles(this.facing, m.fanShots, m);
+      this.events.push({ type: "shot", heroId: this.heroId });
     }
-    const hits = this.enemies.filter(e=>{
-      if(e.drop) return false;
-      if (m.width) return inside({x:this.x,z:this.z,angle:this.facing,radius:m.reach,width:m.width},e);
-      const dx=e.x-this.x, dz=e.z-this.z, d=distance(this,e);
-      return d<=m.reach+(e.heavy?.6:0) &&
-        (m.arc===-1 || d<=1.35 || dx*Math.sin(this.facing)+dz*Math.cos(this.facing)>=m.arc*d);
+    // Preserve tested sweep frame for sword wind VFX before turning to the closest hit.
+    if (!m.width && (m.vfx === "slash1" || m.vfx === "slash2" || m.vfx === "slash3" || m.vfx === "whirl" || m.vfx === "flurry")) {
+      m.sweep = { x: this.x, z: this.z, angle: this.facing };
+    }
+    const hits = this.enemies.filter(e => {
+      if (e.drop) return false;
+      if (m.width) return inside({ x: this.x, z: this.z, angle: this.facing, radius: m.reach, width: m.width }, e);
+      const dx = e.x - this.x, dz = e.z - this.z, d = distance(this, e);
+      return d <= m.reach + (e.heavy ? .6 : 0) &&
+        (m.arc === -1 || d <= 1.35 || dx * Math.sin(this.facing) + dz * Math.cos(this.facing) >= m.arc * d);
     });
     if (hits.length && !m.width) {
-      const target=hits.reduce((a,b)=>distance(a,this)<distance(b,this)?a:b);
-      this.facing=Math.atan2(target.x-this.x,target.z-this.z);
-      m.contact=distance(target,this);
+      const target = hits.reduce((a, b) => distance(a, this) < distance(b, this) ? a : b);
+      this.facing = Math.atan2(target.x - this.x, target.z - this.z);
+      m.contact = distance(target, this);
     }
-    this.hit(m,hits);
+    this.hit(m, hits, finalHit);
   }
 
   updateShots(dt) {
-    for (let i=this.shots.length-1;i>=0;i--) {
-      const s=this.shots[i], step=Math.min(s.left,dt*28);
-      s.x+=Math.sin(s.angle)*step;
-      s.z+=Math.cos(s.angle)*step;
-      s.left-=step;
-      const target=this.enemies.find(e=>!e.drop && distance(e,s)<(e.heavy?1.04:.77));
-      if (target) this.hit(s.move,[target]);
-      if (target || !s.left) this.shots.splice(i,1);
+    for (let i = this.shots.length - 1; i >= 0; i--) {
+      const s = this.shots[i], step = Math.min(s.left, dt * (s.speed || 28));
+      s.x += Math.sin(s.angle) * step;
+      s.z += Math.cos(s.angle) * step;
+      s.left -= step;
+      const target = this.enemies.find(e => !e.drop && distance(e, s) < (e.heavy ? 1.04 : .77));
+      if (target) {
+        if (s.splash > 0) {
+          const splashed = this.enemies.filter(e => !e.drop && distance(e, s) <= s.splash + (e.heavy ? .5 : 0));
+          this.events.push({ type: "splash", x: s.x, z: s.z, radius: s.splash, heroId: this.heroId });
+          this.hit(s.move, splashed.length ? splashed : [target], true);
+        } else {
+          this.hit(s.move, [target], true);
+        }
+      }
+      if (target || !s.left) this.shots.splice(i, 1);
     }
   }
 
-  update(dt, input, realTime=dt) {
+  tryConsumeBuffer(input, amount, direction) {
+    // Dodge lives in its own buffer so a cooldown-blocked dash never blocks or discards attacks.
+    if (this.dashBuffer > 0 && !this.dashWait && !this.move?.cost) {
+      this.dashBuffer = 0;
+      const perfect = this.enemies.some(e => e.cast?.remaining <= .2 && inside(e.cast, this)) && !this.invincible && this.y < .72;
+      if (perfect) {
+        this.energy = Math.min(100, Math.round(this.energy + 24 * this.hero.energyGain));
+        this.slow = .5;
+        this.events.push({ type: "perfect", heroId: this.heroId });
+      }
+      // Dodge offset: keep combo chain alive through a dodge!
+      if (this.comboRoute) this.comboTimer = Math.max(this.comboTimer, perfect ? 1.2 : .8);
+      this.move = null;
+      this.facing = amount ? direction : this.facing;
+      this.invincible = .36;
+      this.sprint = .2;
+      this.dashWait = this.hero.dashWait;
+      this.events.push({ type: "dash", heroId: this.heroId });
+      return true;
+    }
+
+    if (this.sprint) return false;
+
+    const m = this.move;
+    const queued = this.attackQueue[0];
+    if (queued) {
+      const kind = queued.kind;
+      const route = this.comboTimer > 0 ? this.comboRoute : "";
+      const preview = (kind === "L" || kind === "H") ? resolveCombo(this.hero, route, kind, this.energy) : null;
+      const artEarlyCancel = preview?.isArt && m && !m.cost && m.age >= m.windup + .02;
+      const canCancel = !m || (!m.cost && m.age >= (m.cancelAt ?? m.duration)) || artEarlyCancel;
+      if (canCancel) {
+        this.attackQueue.shift();
+        this.facing = kind === "shot" ? (queued.aim ?? this.aim) : (input.aiming ? this.aim : direction);
+        if (kind === "shot") {
+          this.attack("shot", null, queued.aim ?? this.aim);
+        } else {
+          this.triggerCombo(kind);
+        }
+        // Refresh any chained follow-up queued behind this move so rapid 3-hit chords (e.g. H-H-L) never expire mid-windup.
+        if (this.attackQueue.length && this.move && !this.move.cost) {
+          const rate = this.boost ? this.hero.boostAtkSpeed : 1;
+          const nextWait = ((this.move.cancelAt ?? this.move.duration) / rate) + .22;
+          this.attackQueue[0].ttl = Math.max(this.attackQueue[0].ttl, Math.min(.75, nextWait));
+        }
+        return true;
+      }
+    }
+
+    // Smooth hold-to-chain for light attacks (never overrides a queued heavy or fires while aiming).
+    if ((input.lightHold || input.attack) && !input.aiming && !this.attackQueue.length) {
+      const canAutoChain = !m || (!m.cost && (m.name === "l1" || m.name === "l2") && m.age >= (m.cancelAt ?? m.duration));
+      if (canAutoChain) {
+        this.facing = direction;
+        this.triggerCombo("L");
+        return true;
+      }
+    }
+    return false;
+  }
+
+  update(dt, input, realTime = dt) {
     if (!this.hp || this.cleared) return;
-    this.active+=realTime;
-    this.ms=Math.floor(this.active*1000);
+    this.active += realTime;
+    this.ms = Math.floor(this.active * 1000);
     this.wave = wave(this.ms);
     this.replenish();
+
+    // Update aim before buffering a shot so the aimed direction is locked in cleanly on release.
+    if (input.aim !== undefined && (input.aiming || input.shot || input.light || input.heavy)) {
+      this.aimAt(input.aim);
+    }
+    // Always capture fresh edge inputs even during hitstop (order-preserving FIFO + independent dash/jump).
+    if (input.dash) this.dashBuffer = .24;
+    if (input.jump) this.jumpBuffer = .24;
+    if (input.heavy) this.queueAttack("H");
+    if (input.light) this.queueAttack("L");
+    if (input.shot) this.queueAttack("shot", this.aim);
+
     if (this.freeze > 0) {
       this.freeze = Math.max(0, this.freeze - dt);
       return;
     }
-    this.slow=Math.max(0,this.slow-dt);
+    this.slow = Math.max(0, this.slow - dt);
     this.elapsed += dt;
 
-    for (const key of ["invincible","cooldown","sprint","dashWait","chain","castWait","boost","brace"]) {
+    // Only decay the head of the queue (and pause decay during active sprint) so chained chords stay intact.
+    if (this.attackQueue.length && !this.sprint) {
+      this.attackQueue[0].ttl -= dt;
+      if (this.attackQueue[0].ttl <= 0) this.attackQueue.shift();
+    }
+    for (const key of ["invincible", "cooldown", "sprint", "dashWait", "dashBuffer", "jumpBuffer", "chain", "castWait", "boost", "brace", "comboTimer", "lastMoveTimer"]) {
       this[key] = Math.max(0, this[key] - dt);
     }
-    const x = input.x || 0, z = input.z || 0, amount = Math.min(1, Math.hypot(x,z));
-    const direction = amount ? Math.atan2(x,z) : this.facing;
-    const reverse=!this.y && this.running>.65 && !this.move && !this.sprint && Math.cos(direction-this.facing)<-.65;
-    this.aiming=!!input.aiming;
-    if (this.aiming || input.shot || input.beam) this.aimAt(input.aim ?? this.facing);
-    if (input.dash && !this.dashWait && !this.move?.cost) {
-      if (this.enemies.some(e=>e.cast?.remaining<=.2 && inside(e.cast,this)) && !this.invincible && this.y<.72) {
-        this.energy=Math.min(100,this.energy+24);
-        this.slow=.5;
-        this.events.push({type:"perfect"});
-      }
-      this.move = null;
-      this.facing = direction;
-      this.invincible = .36;
-      this.sprint = .2;
-      this.dashWait = .78;
-      this.events.push({ type:"dash" });
+    if (!this.comboTimer && !this.move) this.comboRoute = "";
+
+    const x = input.x || 0, z = input.z || 0, amount = Math.min(1, Math.hypot(x, z));
+    const direction = amount ? Math.atan2(x, z) : this.facing;
+    const reverse = !this.y && this.running > .65 && !this.move && !this.sprint && Math.cos(direction - this.facing) < -.65;
+    this.aiming = !!input.aiming;
+
+    this.tryConsumeBuffer(input, amount, direction);
+
+    // Jump can cancel recovery or normal swings cleanly.
+    if (this.jumpBuffer > 0 && !this.y && !this.sprint && !this.move?.cost) {
+      this.jumpBuffer = 0;
+      this.vy = 8.7;
     }
-    const art = input.ult && this.energy>=arts.ult.cost ? "ult" :
-      input.beam && this.energy>=arts.beam.cost ? "beam" : input.heal && this.energy>=arts.heal.cost ? "heal" : null;
-    const skill=input.skill && !this.cooldown;
-    if (this.move && !this.move.cost && this.move.name!=="skill" && (art||skill)) this.move=null;
-    if (input.jump && !this.y && !this.sprint && !this.move?.cost && !art) this.vy = 8.7;
+
+    // Early move-cancel during attack follow-through for crisp responsiveness.
+    if (this.move && !this.move.cost && amount > .2 && this.move.age >= (this.move.moveCancelAt ?? this.move.duration)) {
+      this.move = null;
+    }
     if (!this.move && !this.sprint) {
       this.facing = input.aiming ? this.aim : direction;
-      if (art) this.attack(art);
-      else if (skill) this.attack("skill");
-      else if (input.shot) this.attack("shot");
-      else if (input.attack && !input.aiming) {
-        this.step = this.chain ? (this.step + 1) % 3 : 0;
-        this.chain = .85;
-        this.attack(["one","two","three"][this.step]);
-      }
     }
-    const airborne=this.y>0;
+
+    const airborne = this.y > 0;
     this.vy -= 24 * dt;
     this.y = Math.max(0, this.y + this.vy * dt);
-    if(!this.y && (airborne || reverse)) {
-      this.brace=.14;
-      this.events.push({type:"brake",x:this.x,z:this.z});
+    if (!this.y && (airborne || reverse)) {
+      this.brace = .14;
+      this.events.push({ type: "brake", x: this.x, z: this.z });
     }
     if (!this.y) this.vy = 0;
 
     const m = this.move;
-    let speed = amount * (m || input.aiming ? 2.8 : 6.6);
+    const speedMult = this.boost ? this.hero.boostSpeed : 1;
+    let speed = amount * (m || input.aiming ? this.hero.moveSpeed * .44 : this.hero.moveSpeed) * speedMult;
     let angle = direction;
-    if (this.sprint) { speed = 21; angle = this.facing; }
+    if (this.sprint) { speed = this.hero.dashSpeed; angle = this.facing; }
     if (m) {
-      if (m.cost && m.name!=="heal") speed=0;
+      const atkRate = this.boost && !m.cost ? this.hero.boostAtkSpeed : 1;
+      if (m.cost && m.name !== "heal" && !m.lunge) speed = 0;
       if (m.age < m.windup && (m.step || m.reach < 5)) {
-        speed = m.step ? m.step/m.windup*Math.min(1,(m.windup-m.age)/dt) : 4.6;
+        if (m.step < 0) {
+          speed = (-m.step / m.windup) * Math.min(1, (m.windup - m.age) / (dt * atkRate));
+          angle = this.facing + Math.PI;
+        } else if (m.step > 0) {
+          speed = (m.step / m.windup) * Math.min(1, (m.windup - m.age) / (dt * atkRate));
+          angle = this.facing;
+        } else {
+          speed = 4.2;
+          angle = this.facing;
+        }
+      } else if (m.cost && m.lunge && m.age >= m.windup && m.age < m.windup + .14) {
+        speed = m.lunge / .14;
         angle = this.facing;
       }
       const before = m.age;
-      m.age += dt;
-      if (before < m.windup && m.age >= m.windup) this.strike(m);
+      m.age += dt * atkRate;
+      const totalHits = m.hitsCount || 1;
+      const interval = m.hitInterval || .075;
+      while (m.hitIndex < totalHits) {
+        const triggerAt = m.windup + m.hitIndex * interval;
+        if (before < triggerAt && m.age >= triggerAt) {
+          const idx = m.hitIndex++;
+          this.strike(m, idx);
+        } else {
+          break;
+        }
+      }
       if (m.age >= m.duration) this.move = null;
     }
+
     const prevX = this.x, prevZ = this.z;
     this.x += Math.sin(angle) * speed * dt;
     this.z += Math.cos(angle) * speed * dt;
     if (this.recoil) {
-      const step=Math.min(dt,this.recoil);
-      const push=.4*((this.recoil/.25)**2-((this.recoil-step)/.25)**2);
-      this.x+=Math.sin(this.away)*push;
-      this.z+=Math.cos(this.away)*push;
-      this.recoil-=step;
+      const step = Math.min(dt, this.recoil);
+      const push = .4 * ((this.recoil / .25) ** 2 - ((this.recoil - step) / .25) ** 2);
+      this.x += Math.sin(this.away) * push;
+      this.z += Math.cos(this.away) * push;
+      this.recoil -= step;
     }
-    confine(this,14);
+    confine(this, 14);
     const travel = Math.hypot(prevX - this.x, prevZ - this.z);
     if (!this.sprint) this.stride += travel * 2.3;
-    this.running += (Math.min(1,travel / (dt * 5)) - this.running) * Math.min(1, dt * 19);
+    this.running += (Math.min(1, travel / (dt * 5)) - this.running) * Math.min(1, dt * 19);
 
     this.updateShots(dt);
     if (this.echo) {
-      const wave=this.echo;
-      wave.radius+=dt*40;
-      const hits=this.enemies.filter(e=>!e.drop && e.id<=wave.last && distance(e,wave)<=wave.radius);
-      if (hits.length) this.hit(wave.move,hits);
-      if (wave.radius>=wave.move.reach) this.echo=null;
+      const echoWave = this.echo;
+      echoWave.radius += dt * (echoWave.speed || 40);
+      const hits = this.enemies.filter(e => !e.drop && e.id <= echoWave.last && distance(e, echoWave) <= echoWave.radius);
+      if (hits.length) this.hit(echoWave.move, hits, true);
+      if (echoWave.radius >= echoWave.move.reach) this.echo = null;
     }
-    if (!this.cleared) this.updateEnemies(this.slow?dt*.2:dt);
+    if (!this.cleared) this.updateEnemies(this.slow ? dt * .2 : dt);
   }
 
   updateEnemies(dt) {
-    this.enemyTime+=dt;
-    let casting=0, unseen=null;
-    for (const e of this.enemies) if(e.cast) {
+    this.enemyTime += dt;
+    let casting = 0, unseen = null;
+    for (const e of this.enemies) if (e.cast) {
       casting++;
-      if (e.offscreen && (!unseen || e.cast.remaining<unseen.remaining)) unseen=e.cast;
+      if (e.offscreen && (!unseen || e.cast.remaining < unseen.remaining)) unseen = e.cast;
     }
-    this.danger=Infinity;
+    this.danger = Infinity;
     for (const e of this.enemies) {
-      if(e.drop) {
-        e.drop=Math.max(0,e.drop-dt);
-        if(!e.drop) {
-          e.wait=.5;
-          this.events.push({type:"land",bell:e});
+      if (e.drop) {
+        e.drop = Math.max(0, e.drop - dt);
+        if (!e.drop) {
+          e.wait = .5;
+          this.events.push({ type: "land", bell: e });
         }
         continue;
       }
@@ -337,81 +570,84 @@ export class Battle {
       e.vx *= Math.exp(-5 * dt);
       e.vz *= Math.exp(-5 * dt);
       e.stun = Math.max(0, e.stun - dt);
+      if (!e.stun) e.launched = false;
       e.wait = Math.max(0, e.wait - dt);
       if (e.stun) continue;
       if (e.impact) {
-        const c=e.impact;
-        c.age+=dt;
-        if (c.kind==="line") {
-          const travel=(c.radius+.5)*Math.min(1,c.age/.15)-.5;
-          e.x=c.x+Math.sin(c.angle)*travel;
-          e.z=c.z+Math.cos(c.angle)*travel;
+        const c = e.impact;
+        c.age += dt;
+        if (c.kind === "line") {
+          const travel = (c.radius + .5) * Math.min(1, c.age / .15) - .5;
+          e.x = c.x + Math.sin(c.angle) * travel;
+          e.z = c.z + Math.cos(c.angle) * travel;
         }
-        if (c.age>=.35) e.impact=null;
+        if (c.age >= .35) e.impact = null;
         continue;
       }
       const d = distance(e, this);
       const pattern = patterns[e.kind];
       if (e.cast) {
-        const cast=e.cast;
-        // A pan can put two committed casts behind the player. Keep both footprints locked.
-        if (e.offscreen && unseen!==cast) continue;
-        cast.remaining-=dt;
-        if (cast.remaining<=0) {
-          e.cast=null;
-          e.impact={...cast,age:0};
-          if(e.id===GOAL) e.exposed=true;
-          e.wait=e.kind==="circle"?.86:1.45;
-          this.events.push({type:"impact",cast});
-          if (inside(cast,this) && !this.invincible && this.y<.72) {
-            const damage=e.heavy?32:pattern.damage+Math.min(9,this.wave-1);
+        const cast = e.cast;
+        if (e.offscreen && unseen !== cast) continue;
+        cast.remaining -= dt;
+        if (cast.remaining <= 0) {
+          e.cast = null;
+          e.impact = { ...cast, age: 0 };
+          if (e.id === GOAL) e.exposed = true;
+          e.wait = e.kind === "circle" ? .86 : 1.45;
+          this.events.push({ type: "impact", cast });
+          if (inside(cast, this) && !this.invincible && this.y < .72) {
+            const raw = e.heavy ? 32 : pattern.damage + Math.min(9, this.wave - 1);
+            const armored = !!(this.move?.armor || (this.boost && this.hero.boostArmor));
+            const damage = armored ? Math.round(raw * .65) : raw;
             this.hitsTaken++;
-            this.hp=Math.max(0,this.hp-damage);
-            this.recoil=.25;
-            this.away=Math.atan2(this.x-cast.x,this.z-cast.z);
-            this.kneel=e.heavy;
-            this.invincible=.78;
-            this.events.push({type:"hurt",damage});
+            this.hp = Math.max(0, this.hp - damage);
+            if (!armored) {
+              this.recoil = .25;
+              this.away = Math.atan2(this.x - cast.x, this.z - cast.z);
+              this.kneel = e.heavy;
+            }
+            this.invincible = .78;
+            this.events.push({ type: "hurt", damage, armored, heroId: this.heroId });
           }
         }
       } else {
         e.angle = Math.atan2(this.x - e.x, this.z - e.z);
-        if (pattern.hole && d<pattern.hole) {
-          e.x -= Math.sin(e.angle)*e.speed*dt;
-          e.z -= Math.cos(e.angle)*e.speed*dt;
-        } else if (d > pattern.range || (e.wait && d>1.5)) {
+        if (pattern.hole && d < pattern.hole) {
+          e.x -= Math.sin(e.angle) * e.speed * dt;
+          e.z -= Math.cos(e.angle) * e.speed * dt;
+        } else if (d > pattern.range || (e.wait && d > 1.5)) {
           e.x += Math.sin(e.angle) * e.speed * dt;
           e.z += Math.cos(e.angle) * e.speed * dt;
-        } else if (!e.wait && !this.castWait && casting<3 && !(unseen && e.offscreen)) {
-          e.vx=e.vz=0;
-          if(e.id===GOAL) e.exposed=false;
-          e.cast={...pattern,kind:e.kind,x:e.x,z:e.z,angle:e.angle,remaining:pattern.delay};
-          if (e.kind==="line") {
-            const dot=e.x*Math.sin(e.angle)+e.z*Math.cos(e.angle);
-            const edge=Math.sqrt(Math.max(0,dot*dot+16.5**2-e.x**2-e.z**2))-dot;
-            e.cast.radius=Math.min(pattern.radius,edge);
+        } else if (!e.wait && !this.castWait && casting < 3 && !(unseen && e.offscreen)) {
+          e.vx = e.vz = 0;
+          if (e.id === GOAL) e.exposed = false;
+          e.cast = { ...pattern, kind: e.kind, x: e.x, z: e.z, angle: e.angle, remaining: pattern.delay };
+          if (e.kind === "line") {
+            const dot = e.x * Math.sin(e.angle) + e.z * Math.cos(e.angle);
+            const edge = Math.sqrt(Math.max(0, dot * dot + 16.5 ** 2 - e.x ** 2 - e.z ** 2)) - dot;
+            e.cast.radius = Math.min(pattern.radius, edge);
           }
-          this.castWait=Math.max(.32,.52-.045*this.wave);
+          this.castWait = Math.max(.32, .52 - .045 * this.wave);
           casting++;
         }
       }
-      if (e.cast && inside(e.cast,this)) this.danger=Math.min(this.danger,e.cast.remaining);
+      if (e.cast && inside(e.cast, this)) this.danger = Math.min(this.danger, e.cast.remaining);
     }
 
-    // Resolve only overlapping neighbours. A hard cap bounds the number of pairs.
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
-      if(e.drop) continue;
+      if (e.drop) continue;
       for (let j = 0; j < i; j++) {
         const f = this.enemies[j], dx = f.x - e.x, dz = f.z - e.z;
-        if(f.drop) continue;
+        if (f.drop) continue;
         const r = e.heavy || f.heavy ? 1.46 : 1.03, dd = dx * dx + dz * dz;
         if (dd >= r * r) continue;
         const force = (r / Math.sqrt(dd || .001) - 1) * .5;
         if (!e.cast && !e.impact) { e.x -= dx * force; e.z -= dz * force; }
         if (!f.cast && !f.impact) { f.x += dx * force; f.z += dz * force; }
       }
-      confine(e,16.5);
+      confine(e, 16.5);
     }
   }
 }
