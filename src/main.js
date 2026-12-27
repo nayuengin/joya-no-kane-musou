@@ -99,7 +99,6 @@ function hud() {
   put("#life",b.hp);
   $("#bar i").style.width=b.hp+"%";
   put("#clock",clock(b.ms));
-  put("#wave","第 "+b.wave+" 波");
   put("#buff",b.boost?"攻撃×2　"+Math.ceil(b.boost)+"秒":"");
   $(".score").hidden=!best || !b.kills.length;
   if(best && b.kills.length) put("#split",difference(b.kills.at(-1)-best[b.kills.length-1]));
@@ -141,6 +140,7 @@ function frame(now) {
     const step=Math.ceil(countdown/.8);
     if(step!==before) {
       put("#countdown",["始め","壱","弐","参"][step]);
+      $("#countdown").classList.toggle("go",step===0);
       cue(step?"hit":"gong",step);
     }
     if(countdown>0) {
@@ -161,18 +161,23 @@ function frame(now) {
   }
   for(const event of b.events) effects(event);
   b.events.length=0;
-  if (b.cleared && !victory) {
-    victory=now+2300;
-    announce("百八煩悩　浄化","major",2600);
-    animate($("#damage"),[{boxShadow:"inset 0 0 10vw #ffbe54",opacity:.75},{boxShadow:"inset 0 0 3vw #ffdc8b",opacity:0}],1000);
-    cue("gong");
+  if (b.cleared) {
+    if(!victory) {
+      $("#field").classList.add("cleared");
+      clearTimeout(announcement);
+      $("#announce").textContent="";
+      cue("gong");
+    }
+    victory+=dt;
+    if(victory>=1.05 && $("#field").classList.replace("cleared","sunrise")) {
+      announce("百八煩悩　浄化","major",1650);
+    }
   }
-  if(victory && now>=victory-1700) $("#field").classList.add("sunrise");
   followCrowd(b,dt);
-  view.frame(b,dt,camera.yaw,camera.pitch);
-  $("#countdown").hidden=b.ms>=470;
+  view.frame(b,dt,camera.yaw,camera.pitch,victory);
+  $("#countdown").hidden=b.ms>=250;
   hud();
-  if(!b.hp || (victory && now>=victory)) finish();
+  if(!b.hp || victory>=2.3) finish();
   else frameId=requestAnimationFrame(frame);
 }
 
@@ -219,6 +224,7 @@ function start() {
   b=new Battle();
   victory=0;
   countdown=2.4;
+  $("#countdown").classList.remove("go");
   $("#countdown").hidden=false;
   put("#countdown","参");
   $("#field").classList.remove("cleared","sunrise");
@@ -248,6 +254,8 @@ function finish() {
   put("#time",clock(b.ms));
   $("#field").classList.toggle("cleared",b.cleared);
   $("#result").classList.toggle("clear",b.cleared);
+  const damage=b.hitsTaken?`被弾 ${b.hitsTaken}回`:"無傷";
+  put("#condition",damage);
   put("#personal","");
   if(b.cleared) {
     const delta=best?b.ms-best.at(-1):0;
@@ -261,7 +269,7 @@ function finish() {
   submission(ticket,b.record());
   const share=new URL("https://twitter.com/intent/tweet");
   const result=b.cleared?`除夜の鐘108体を ${clock(b.ms)} で討伐！`:`除夜の鐘を${b.kills.length}体討伐。残る煩悩はあと${GOAL-b.kills.length}個！`;
-  share.searchParams.set("text",`${result}　最大${b.stats.best}連撃。\n#除夜の鐘無双`);
+  share.searchParams.set("text",`${result}　${damage}。最大${b.stats.best}連撃。\n#除夜の鐘無双`);
   share.searchParams.set("url","https://joya.nayuengin.dev/");
   $("#share").href=share.href;
   $("#result").showModal();
@@ -278,3 +286,9 @@ for(const el of document.querySelectorAll("[data-help]")) el.onclick=()=>$("#inf
 for(const el of document.querySelectorAll("[data-close],.close")) el.onclick=()=>el.closest("dialog").close();
 document.addEventListener("visibilitychange",()=>{ if (document.hidden) pause(); });
 window.addEventListener("blur",pause);
+window.addEventListener("resize",()=>{
+  if(!view || $("#field").hidden) return;
+  view.resize();
+  // A resize clears the canvas even when the result or pause dialog has stopped the loop.
+  if(!combat) view.frame(b,0,camera.yaw,camera.pitch,victory);
+});

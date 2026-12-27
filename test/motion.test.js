@@ -58,6 +58,25 @@ test("contact speed follows real movement within 4 cm of the floor",()=>{
   const floor=Math.min(...samples.map(p=>p.y));
   const contact=samples.filter(p=>p.y<=floor+.04).map(p=>p.v).sort((a,b)=>a-b);
   assert.ok(Math.abs(contact[contact.length>>1])<=.5, "planted foot slides");
+  assert.ok(contact.length>=samples.length*.2, "both feet airborne over 60% of the run");
+  for(let i=0;i<samples.length;i+=2) assert.ok(Math.min(samples[i].y,samples[i+1].y)<.2);
+});
+
+test("jump extends the knees on descent and braces on landing and reversal",()=>{
+  const b=new Battle(), rig=swordsman();
+  const step=input=>{ b.update(1/120,input); pose(rig,b,1/120); };
+  for(let j=0;j<18;j++) step({jump:true});
+  const tucked=rig.limbs[1].shin.rotation.x;
+  for(let j=0;j<52;j++) step({});
+  assert.ok(b.vy<0 && b.y>0);
+  assert.ok(rig.limbs[1].shin.rotation.x<tucked-.3);
+  for(let j=0;j<18;j++) step({});
+  assert.ok(b.brace>0);
+  for(let j=0;j<36;j++) step({z:-1});
+  assert.equal(b.brace,0);
+  step({z:1});
+  assert.ok(b.brace>0);
+  assert.equal(b.events.filter(e=>e.type==="brake").length,2);
 });
 
 test("all five finishers settle into the same stance without stopping the scarf",()=>{

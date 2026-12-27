@@ -1,5 +1,6 @@
 import * as T from "three";
-import { bell, inkOutline } from "./models.js";
+import { bell, bellMetal, inkOutline } from "./models.js";
+import { GOAL } from "./rules.js";
 import { cue } from "./audio.js";
 
 const tau = Math.PI*2;
@@ -61,6 +62,26 @@ function moon() {
       g.addColorStop(0,"#fffde3");g.addColorStop(.28,"#ffe780");g.addColorStop(.74,"#ff9b2f");g.addColorStop(1,"#fffed4");
       c.fillStyle=j?"#ffffffbb":g;c.fill();
       c.strokeStyle="#fff5be";c.lineWidth=.008;c.stroke();
+    }
+  });
+}
+
+function swordWind(move) {
+  const half=move.name==="three"?2.84:Math.acos(move.arc)*1.15, side=move.name==="two"?-1:1;
+  return paint(768,c=>{
+    for(const [outer,inner,ink] of [[0,.36,"#298bff36"],[0,.22,"#52cfff88"],
+      [0,.12,"#a3f6ff"],[0,.019,"#1f5fb8"],[.019,.081,"#ffffff"],[.28,.291,"#daffffce"]]) {
+      c.beginPath();
+      for(const edge of [outer,inner]) {
+        for(let j=0;j<=120;j++) {
+          const u=edge===outer?j/120:1-j/120;
+          const a=side*(2*u-1)*half;
+          const r=.998-edge*Math.sin(Math.PI*u)**.7*(.54+.92*u);
+          c.lineTo(r*sin(a),r*cos(a));
+        }
+      }
+      c.fillStyle=ink;
+      c.fill();
     }
   });
 }
@@ -199,25 +220,42 @@ function resonance(scene,glow,reduced) {
   };
 }
 
-function shard() {
-  const shape=new T.Shape();
-  shape.moveTo(-.33,-.23);
-  shape.lineTo(.17,-.29);
-  shape.lineTo(.38,.12);
-  shape.lineTo(-.12,.32);
-  shape.lineTo(-.29,.08);
-  const geometry=new T.ExtrudeGeometry(shape,{depth:.11,bevelSize:.023,bevelThickness:.02,bevelSegments:1});
-  geometry.translate(0,0,-.055);
-  const colors=new Float32Array(geometry.attributes.position.count*3);
-  for(const {start,count,materialIndex} of geometry.groups) {
-    const color=new T.Color(materialIndex?0xffbf54:0x266567);
-    for(let i=start;i<start+count;i++) color.toArray(colors,i*3);
+function shard(kind) {
+  const geometry=new T.BufferGeometry(),points=[],colors=[];
+  const copper=kind==="fan",metal=new T.Color(bellMetal(kind));
+  if(copper) metal.setRGB(metal.r*.8,metal.g*.24,metal.b*.2);
+  const inner=copper?0x641b14:0x16383d,cut=copper?0x41151a:0x10252a;
+  const gold=0xd9a441;
+  const strip=[metal,gold,gold,gold,metal,cut,inner,gold,inner,cut];
+  function face(tint,a,b,c,d) {
+    const color=new T.Color(tint);
+    for(const p of d?[a,b,c,a,c,d]:[a,b,c]) {
+      points.push(...p);
+      color.toArray(colors,colors.length);
+    }
   }
-  geometry.setAttribute("color",new T.BufferAttribute(colors,3));
+  // Fracture a curved section through the bell's raised gold band.
+  let prev;
+  const rim=[[-.62,-.06,.11],[-.38,-.23,.2],[-.14,-.19,.34],[.1,-.32,.19],[.36,-.18,.23],[.59,-.12,.05]];
+  for(const [k,[a,bottom,top]] of rim.entries()) {
+    const row=[[.66,bottom],[.64,-.05],[.67,-.04],[.66,.017],[.62,.025],[.56,top],
+      [.45,top],[.50,.025],[.51,-.05],[.54,bottom]].map(([r,y])=>[r*sin(a),y,r*cos(a)-.54]);
+    const center=[.59*sin(a),0,.59*cos(a)-.54];
+    for(let i=0;i<row.length;i++) {
+      const j=(i+1)%row.length;
+      if(prev) face(strip[i],prev[i],row[i],row[j],prev[j]);
+      if(!prev) face(cut,row[i],row[j],center);
+      if(k===rim.length-1) face(cut,row[j],row[i],center);
+    }
+    prev=row;
+  }
+  geometry.setAttribute("position",new T.BufferAttribute(new Float32Array(points),3));
+  geometry.setAttribute("color",new T.BufferAttribute(new Float32Array(colors),3));
+  geometry.computeVertexNormals();
   return geometry;
 }
 
-export function effects(scene,glow,instances,imprint,reduced) {
+export function effects(scene,glow,instances,imprint,reduced,floorShadow) {
   const maps={
     three:cracks(),
     cleave:paint(384,c=>{
@@ -258,13 +296,15 @@ export function effects(scene,glow,instances,imprint,reduced) {
   const halos=sprites(glow,96,true), stars=sprites(mark,72), petals=sprites(petal,54);
   const chips=instances(scene,new T.OctahedronGeometry(),new T.MeshBasicMaterial(),384);
   const lances=instances(scene,new T.OctahedronGeometry(),new T.MeshBasicMaterial(soft),128);
-  const fragments=instances(scene,shard(),new T.MeshPhongMaterial({vertexColors:true,shininess:46}),256);
+  const metal=new T.MeshPhongMaterial({vertexColors:true,shininess:54,specular:0x875537});
+  const bronze=instances(scene,shard("circle"),metal,256);
+  const copper=instances(scene,shard("fan"),metal,256);
   const charm=sprites(paint(128,c=>{
     c.fillStyle="#fff3cd"; c.fillRect(-.48,-.92,.96,1.84);
     c.strokeStyle="#bd311c"; c.lineWidth=.065;c.strokeRect(-.4,-.82,.8,1.64);
     c.fillStyle="#bd311c"; c.font="bold .7px serif"; c.textAlign="center";c.fillText("祓",0,.26);
   }),24);
-  const batches=[fragments,charm,chips,lances,petals,stars,halos];
+  const batches=[bronze,copper,charm,chips,lances,petals,stars,halos];
   for (const batch of batches) batch.renderOrder=3;
   const broken=[],waves=[], bits=[], flares=[], tracks=[];
   const inverse=new T.Quaternion(), tilt=new T.Quaternion(), spin=new T.Euler();
@@ -285,19 +325,24 @@ export function effects(scene,glow,instances,imprint,reduced) {
     mesh.visible=false;
     scene.add(mesh);
     waves.push({mesh,radius,life,t:0,type});
+    return mesh;
   }
   function scatter(o,count,kind) {
     const flower=kind==="heal";
     for(let i=0;i<count && bits.length<410;i++) {
       const a=i*2.4+Math.random(), speed=flower?1+Math.random()*2:2+Math.random()*6;
       const lift=flower?1.6+Math.random()*2.2:1+Math.random()*5;
-      bits.push({x:o.x,snow:kind==="snow",y:flower||kind==="snow"?.1:1,z:o.z,a,speed,lift,flower,
+      const snow=kind==="snow"||kind==="brake";
+      bits.push({x:o.x,snow,y:flower||snow?.1:1,z:o.z,a,speed,lift,flower,brake:kind==="brake",
         life:flower?.63+Math.random()*.45:.19+Math.random()*.23,t:0,
         color:flower?(i%3?0xffaec9:0x90ffda):i%2?0xffb213:0xfff7bd});
     }
   }
   function react(event,b) {
     switch(event.type) {
+      case "brake":
+        if(!reduced.matches) scatter(event,18,"brake");
+        break;
       case "land":
         scatter(event.bell,event.bell.heavy?26:5,"snow");
         cue("land");
@@ -321,6 +366,13 @@ export function effects(scene,glow,instances,imprint,reduced) {
       }
       case "slash": {
         const {move:m,hits}=event;
+        if(m.sweep) {
+          const key="wind"+m.name;
+          maps[key]??=swordWind(m);
+          const high=m.name==="two";
+          const wind=ripple(key,m.sweep,m.reach,.12,high?1.19:m.name==="one"?.66:.39);
+          wind.rotation.set(-Math.PI/2,m.sweep.angle,high?-.1:.035,"YZX");
+        }
         if (m.name==="beam") {
           tracks.push({type:"beam",angle:b.facing,x:b.x,z:b.z,width:m.width,radius:m.reach,t:0,life:.39});
         } else if(m.name==="three") {
@@ -331,8 +383,8 @@ export function effects(scene,glow,instances,imprint,reduced) {
           ripple("skill",b,m.reach,.54,b.y+1.28,.18);
         }
         for(const [i,e] of hits.entries()){
-          if(e.hp<=0) broken.push({x:e.x,z:e.z,t:-.15,scale:e.heavy?1.36:1});
-          if(i<16) flares.push({x:e.x,y:e.heavy?1.54:1,z:e.z,type:m.name,t:0});
+          if(e.hp<=0) broken.push({x:e.x,z:e.z,kind:e.kind,final:e.id===GOAL,t:-.15,scale:e.heavy?1.36:1});
+          if(i<16 || m.sweep) flares.push({x:e.x,y:e.heavy?1.54:1,z:e.z,type:m.name,t:0,sweep:m.sweep});
           scatter(e,e.hp<=0?6:3,m.name);
         }
         break;
@@ -354,6 +406,12 @@ export function effects(scene,glow,instances,imprint,reduced) {
       const w=waves[i], k=(w.t+=dt)/w.life;
       if(k>=1) {remove(w.mesh); waves.splice(i,1); continue;}
       w.mesh.visible=true;
+      if(w.type.startsWith("wind")) {
+        w.mesh.scale.setScalar(w.radius*2);
+        w.mesh.rotation.y+=(w.type==="windtwo"?-1:1)*dt*3;
+        w.mesh.material.opacity=1-k**3;
+        continue;
+      }
       const start=w.type==="skill"?.62:w.type==="three"?.5:w.type==="fan"||w.type==="crest"?.18:0;
       const radius=w.type==="cleave"?w.radius:w.type==="donut"?(2.4+(w.radius-2.4)*k)/.9:w.radius*(1-(1-start)*(1-k)**3);
       w.mesh.scale.setScalar(radius*2);
@@ -367,6 +425,13 @@ export function effects(scene,glow,instances,imprint,reduced) {
       const f=flares[i],k=(f.t+=dt)/.23;
       if(k>=1){flares.splice(i,1);continue;}
       const s=(f.type==="ult"?2.36:1.55)*(1-k*k);
+      if(f.sweep && f.t<.12) {
+        const a=Math.atan2(f.x-f.sweep.x,f.z-f.sweep.z)+Math.PI/2;
+        const y=f.type==="two"?1.14:f.type==="one"?.68:.42;
+        const weight=1-(f.t/.12)**3;
+        imprint(lances,f.x,y,f.z,.13*weight,.067*weight,s*.74,.12,a,0,0x48d9ff);
+        imprint(lances,f.x,y,f.z,.145*weight,.031*weight,s*.68,.12,a,0,0xfaffff);
+      }
       const tint=f.type==="shot"||f.type==="beam"?0x3eeaff:0xffaa22;
       face(halos,camera,f.x,f.y,f.z,s*1.45,0,tint);
       face(stars,camera,f.x,f.y,f.z,s,f.type==="beam"?.79:.23,0xfff8cc);
@@ -377,7 +442,11 @@ export function effects(scene,glow,instances,imprint,reduced) {
       if (k>=1) {bits.splice(i,1);continue;}
       const a=g.a+(g.flower?g.t*2:0),r=(g.flower?.95:0)+g.speed*g.t*(1-k*.42);
       const x=g.x+r*sin(a),z=g.z+r*cos(a),y=g.y+g.t*(g.lift-(g.flower?.7:10)*g.t);
-      if(g.snow) face(halos,camera,x,y,z,.24*(1-k),0,0x93bbf9);
+      if(g.brake) {
+        const s=.045*(1-k);
+        face(halos,camera,x,y,z,s*11,0,0x93bbf9);
+        imprint(chips,x,y,z,s,s,s*1.6,k*4,a,0,0xe2f6ff);
+      } else if(g.snow) face(halos,camera,x,y,z,.24*(1-k),0,0x93bbf9);
       else if(g.flower) face(petals,camera,x,y,z,.28*(1-k*k),a+k*5,g.color);
       else {
         const s=1-k;
@@ -450,21 +519,49 @@ export function effects(scene,glow,instances,imprint,reduced) {
     }
     for(let i=broken.length-1;i>=0;i--) {
       const e=broken[i],age=e.t+=dt;
-      if(age<0) continue;
+      if(age<0) {
+        if(e.final) {
+          const a=Math.atan2(camera.position.x-e.x,camera.position.z-e.z);
+          const x=e.x+1.15*sin(a),z=e.z+1.15*cos(a);
+          const length=1.9*(1+age/.15);
+          imprint(lances,x,1.49,z,length,.032,.08,0,a,.32,0xfff5bf);
+          face(halos,camera,x,1.49,z,length*2,.32,0xffbb44,.15);
+        }
+        continue;
+      }
       if(age>=1) {broken.splice(i,1);continue;}
-      for(let j=0;j<7;j++) {
-        const a=j*tau/7+e.x+e.z, v=3+j%4;
+      const fragments=e.kind==="fan"?copper:bronze;
+      const count=e.final?21:7;
+      if(e.final) {
+        const burst=Math.min(1,age*6), fade=1-T.MathUtils.smoothstep(age,.2,.74);
+        face(halos,camera,e.x,1.15,e.z,(2+burst*3.2)*fade,0,0xffac39);
+        for(let j=0;j<108;j++) {
+          const a=j*2.4, lift=(1-Math.exp(-age*6))*(1.4+j%13*.34);
+          const r=(.14+burst*.7+age*2)*(.15+j%11*.074);
+          const size=(1-age)*(.016+j%5*.006);
+          const x=e.x+sin(a)*r,z=e.z+cos(a)*r;
+          imprint(chips,x,.78+lift,z,size,size*(1+4*(1-burst)),size,0,a,-.18*sin(a),j%3?0xffd04f:0xfffce2);
+          if(j%5===0) face(halos,camera,x,.78+lift,z,size*8,0,0xffb12d);
+        }
+      }
+      const towardHero=Math.atan2(b.x-e.x,b.z-e.z);
+      for(let j=0;j<count;j++) {
+        const a=e.final?towardHero+.81+j*(tau-1.62)/(count-1):j*tau/count+e.x+e.z;
+        const v=3+j%4;
         const fall=(v+Math.sqrt(v*v+4*10*.78))/20;
         const bounce=Math.max(0,age-fall);
         const flight=Math.min(age,fall+.22);
-        const r=.25+(flight-Math.min(.22,bounce)*.65)*(1.32+j%3);
-        const s=e.scale*(j%3?.22:.76)*Math.min(1,(1-age)*7);
+        const r=(.25+(flight-Math.min(.22,bounce)*.65)*(1.32+j%3))*(e.final?2.25:1);
+        const size=e.final?[1.05,.63,.36][j%3]:(j%3?.32:.8)*(e.kind==="fan"?1.65:1);
+        const s=e.scale*size*Math.min(1,(1-age)*7);
         const y=(bounce?Math.max(0,bounce*(2.2-10*bounce)):.78+age*(v-10*age));
         if(!j && age>=fall && age-dt<fall) cue("chip");
-        const angle=flight*7;
+        const angle=flight*(3+j%5);
         const rest=T.MathUtils.smoothstep(bounce,0,.22);
-        imprint(fragments,e.x+sin(a)*r,y+s*(.32-.24*rest),e.z+cos(a)*r,s,s,s,
+        const sx=e.x+sin(a)*r,sz=e.z+cos(a)*r;
+        imprint(fragments,sx,y+s*(.32-.16*rest),sz,s,s*(.68+j%4*.16),s,
           angle*(1-rest)+Math.PI*.5*rest,a,flight*4+j);
+        if(s>.48) imprint(floorShadow,sx,.02,sz,s*1.42,s*.86,1,-Math.PI/2,a,0);
         const h=age*(2.5+j*.4);
         const x=e.x+r*.35*sin(a+h),z=e.z+r*.35*cos(a+h);
         imprint(chips,x,h+.52,z,.041,.105*(1-age),.04,0,a,.3,0xffe67a);

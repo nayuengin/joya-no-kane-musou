@@ -114,15 +114,22 @@ export function stage(scene,glow) {
 
   const sky = new T.Group();
   const washed={value:0}, sunrise={value:0};
+  const source={value:new T.Vector3()}, spread={value:0};
   function landscape(map,options) {
     const mat=new T.MeshBasicMaterial({map,...options});
     mat.onBeforeCompile=shader=>{
-      shader.uniforms.washed=washed;
-      shader.uniforms.sunrise=sunrise;
-      shader.fragmentShader="uniform float washed, sunrise;\n"+shader.fragmentShader.replace("#include <opaque_fragment>",`
+      Object.assign(shader.uniforms,{washed,sunrise,source,spread});
+      shader.vertexShader="varying vec3 direction;\n"+shader.vertexShader.replace("#include <project_vertex>",
+        "#include <project_vertex>\ndirection=mvPosition.xyz;");
+      shader.fragmentShader="uniform float washed, sunrise, spread; uniform vec3 source; varying vec3 direction;\n"+shader.fragmentShader.replace("#include <opaque_fragment>",`
         float light=dot(outgoingLight,vec3(.21,.72,.07));
         outgoingLight=mix(outgoingLight,vec3(light),washed);
-        outgoingLight+=sunrise*vec3(.45,.116,.033)*(.36+light);
+        float warmth=sunrise;
+        if(spread>0.) {
+          float d=distance(normalize(direction),source);
+          warmth+=1.7*(1.-sunrise)*(1.-smoothstep(.0,spread,d));
+        }
+        outgoingLight+=warmth*vec3(.45,.116,.033)*(.36+light);
         #include <opaque_fragment>`);
     };
     return mat;
@@ -233,11 +240,13 @@ export function stage(scene,glow) {
 
   const morning=new T.Color(0xffb789);
   const ray=new T.Vector3(), delta=new T.Vector3();
-  return (dt,cam,finale,slow,hero,falling)=>{
+  return (dt,cam,finale,slow,hero,falling,lastBell)=>{
     sky.position.copy(cam.position);
     mist.rotation.z+=dt*.008;
     washed.value=slow?.81:0;
-    const dawn = T.MathUtils.smoothstep(finale,.18,1.42);
+    const dawn = T.MathUtils.smoothstep(finale,.33,1.42);
+    spread.value=lastBell && dawn<1 ? Math.max(0,finale-.27)*2 : 0;
+    if(spread.value) source.value.set(lastBell.x,1.2,lastBell.z).applyMatrix4(cam.matrixWorldInverse).normalize();
     sunrise.value=dawn;
     sun.visible=finale>0;
     sun.material.opacity=dawn;

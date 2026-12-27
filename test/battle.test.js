@@ -54,6 +54,18 @@ test("a short step forward can land the first strike before 200 ms", () => {
   assert.ok(verify(b.record()));
 });
 
+test("sword wind keeps the tested arc when the blade turns to a closer bell",()=>{
+  const b=new Battle();
+  b.enemies.length=0;
+  b.spawn(0,-3.3);
+  b.attack("one");
+  b.spawn(1,0);
+  b.strike(b.move);
+  assert.equal(b.events.at(-1).hits.length,2);
+  assert.deepEqual(b.move.sweep,{x:0,z:0,angle:Math.PI});
+  assert.equal(b.facing,Math.PI/2);
+});
+
 function duel(kind, z) {
   const b = new Battle();
   b.castWait=0; // Isolated attack tests start after the opening grace period.
@@ -72,9 +84,21 @@ test("each enemy commits to a visible footprint and can miss without a dash", ()
       assert.ok(cast.remaining > .48 && b.hp === 100);
       advance(b,cast.remaining+.03,dodge ? (kind==="donut"?{z:-1}:{x:1}) : {});
       assert.equal(b.hp===100, dodge, kind);
+      assert.equal(b.hitsTaken, dodge?0:1, kind);
       assert.equal(b.events.filter(e=>e.type==="impact").length,1);
     }
   }
+});
+
+test("healing back to full preserves hits without changing the ranking record",()=>{
+  const b=duel("circle",-1);
+  advance(b,.92);
+  b.energy=60;
+  advance(b,.35,{heal:true});
+  assert.equal(b.hp,100);
+  assert.equal(b.hitsTaken,1);
+  assert.deepEqual(b.record(),{ms:b.ms,kills:b.kills});
+  assert.equal(new Battle().hitsTaken,0);
 });
 
 test("only a dash inside a threat just before impact earns energy, once", () => {

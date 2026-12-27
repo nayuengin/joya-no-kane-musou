@@ -1,7 +1,7 @@
 import * as T from "three";
 import { bell, bellPose, inkOutline, swordsman, pose } from "./models.js";
 import { halo, stage } from "./stage.js";
-import { LIMIT } from "./rules.js";
+import { GOAL, LIMIT } from "./rules.js";
 import { effects } from "./effects.js";
 import { telegraphs } from "./telegraphs.js";
 
@@ -27,8 +27,6 @@ export function createView(canvas) {
     camera.fov=camera.aspect<.87?72:58;
     camera.updateProjectionMatrix();
   }
-  resize();
-  window.addEventListener("resize",resize);
   const hero=swordsman(), glow=halo();
   scene.add(hero.root);
   const environment=stage(scene,glow);
@@ -55,7 +53,7 @@ export function createView(canvas) {
   }),LIMIT*2);
   const floorShadow=instances(scene,new T.PlaneGeometry(), new T.MeshBasicMaterial({
     color:0x101035,transparent:true,opacity:.86,depthWrite:false,map:glow
-  }),LIMIT+3);
+  }),LIMIT*2+24);
   const zones=telegraphs(scene);
   const afterglow=new T.MeshBasicMaterial({color:0x53eaff,transparent:true,depthWrite:false,
     blending:T.AdditiveBlending});
@@ -63,8 +61,8 @@ export function createView(canvas) {
   const temp=new T.Object3D(), color=new T.Color(), look=new T.Vector3(), project=new T.Vector3();
   const flying=[], words=[], warnings=[];
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
-  const vfx=effects(scene,glow,instances,imprint,reduced);
-  let kick=0, flash=0, previous, ghost, distance, finale, chime;
+  const vfx=effects(scene,glow,instances,imprint,reduced,floorShadow);
+  let kick=0, flash=0, previous, ghost, distance, lastBell, chime;
   function warning(index,x,y,remaining) {
     if (!warnings[index]) {
       const fang=document.createElement("i");
@@ -89,7 +87,8 @@ export function createView(canvas) {
     if (tint!==undefined) batch.setColorAt(batch.count,color.set(tint));
     batch.count++;
   }
-  function glyph(x,y,z,value,type) {
+  function glyph(e,y,value,type) {
+    const {x,z}=e;
     if(type==="soul" && words.filter(w=>w.type==="soul").length>=5) return;
     const point=new T.Vector3(x,y,z).project(camera);
     if(point.z>1 || Math.abs(point.x)>1.1 || Math.abs(point.y)>1.1) return;
@@ -107,7 +106,7 @@ export function createView(canvas) {
     node.className=type;
     node.textContent=value;
     document.querySelector("#numbers").append(node);
-    words.push({node,x,y,z,type,t:type==="soul"?1.23:.78});
+    words.push({node,x,y,z,e,type,t:type==="soul"?1.23:.78});
   }
   function react(event,b) {
     vfx.react(event,b);
@@ -126,16 +125,18 @@ export function createView(canvas) {
     const area=move.arc===-1;
     if (hits.length) { kick=shot?.03:area?.14:.074; flash=shot?.03:area?.1:.055; }
     hits.forEach((e,i)=>{
-      if (e.hp>0 && i<10 && move.name!=="ult") glyph(e.x,1.8,e.z,e.damage,area||beam?"critical":"hit");
+      for(const w of words) if(w.e===e) w.t=0;
+      if (e.hp>0 && i<10 && move.name!=="ult") glyph(e,1.8,e.damage,area||beam?"critical":"hit");
       if (e.hp<=0) {
+        if(e.id===GOAL) lastBell=e;
         flying.push({...e,age:0});
-        if(e.delusion) glyph(e.x,1.1,e.z,e.delusion,"soul");
+        if(e.delusion) glyph(e,1.1,e.delusion,"soul");
       }
     });
   }
 
   batches.push(floorShadow,eyes);
-  function frame(b,dt,yaw,pitch) {
+  function frame(b,dt,yaw,pitch,finale=0) {
     if(previous!==b) {
       look.set(b.x,1.12,b.z);
       hero.root.rotation.y=b.facing;
@@ -145,17 +146,15 @@ export function createView(canvas) {
       if(ghost) { scene.remove(ghost); ghost=null; }
       zones.clear();
       kick=flash=0;
-      finale=0;
+      lastBell=null;
       chime=null;
       previous=b;
       resize();
       distance=camera.aspect<.87?10:8.1;
     }
     const cutIn=b.move?.name==="ult" && b.move.age<b.move.windup;
-    if(b.cleared) {
-      finale+=dt;
-      if(finale<.6) dt*=.2;
-    }
+    // The .15 s crush finishes .273 s into the last bell's slow motion.
+    if(finale && finale<.75) dt*=.55;
     pose(hero,b,dt,finale);
     const crowd=Math.min(1,b.enemies.length/22);
     const targetDistance=camera.aspect<.87?10+crowd*3:8.1+crowd*2.3;
@@ -177,11 +176,13 @@ export function createView(canvas) {
       lift+=3.62*k*(1-pull);
       if(t>=1.35 || finale>=.6) chime=null;
     }
-    const result=T.MathUtils.smoothstep(finale,.6,1.67);
+    const result=T.MathUtils.smoothstep(finale,.78,1.67);
     const portrait=camera.aspect<.87;
-    if(finale>.6) {
+    const panel=canvas.clientHeight<=500 && camera.aspect>1 ? T.MathUtils.smoothstep(finale,1.85,2.3) : 0;
+    if(result) {
       pitch+=(.11-pitch)*result;
       zoom+=((portrait?4.8:3.32)-distance)*result;
+      zoom+=panel*Math.max(0,2.1-camera.aspect)*3;
       const turn=b.facing+.36-yaw;
       yaw+=Math.atan2(sin(turn),cos(turn))*result;
       lift+=result*(portrait?-1.45:-.15);
@@ -191,6 +192,9 @@ export function createView(canvas) {
     look.x+=(b.x*edge-look.x)*follow;
     look.z+=(b.z*edge-look.z)*follow;
     look.y+=(1.07+hero.root.position.y*.58-look.y)*follow;
+    const focus=lastBell && !reduced.matches ? T.MathUtils.smoothstep(finale,0,.27)*
+      (1-T.MathUtils.smoothstep(finale,.66,1.31)) : 0;
+    zoom-=focus*(portrait?2.8:2);
     const shake=reduced.matches?0:kick;
     kick=Math.max(0,kick-dt*.96);
     flash=Math.max(0,flash-dt);
@@ -199,8 +203,13 @@ export function createView(canvas) {
       look.y+(distance+zoom)*sin(pitch)+shake*cos(performance.now()*.082),look.z+cos(yaw)*h);
     const offset=portrait?0:Math.min(.92,.46*camera.aspect)*result;
     camera.lookAt(look.x+offset*cos(yaw),look.y+lift,look.z-offset*sin(yaw));
+    if(focus) {
+      camera.position.x+=(lastBell.x-look.x)*focus;
+      camera.position.z+=(lastBell.z-look.z)*focus;
+    }
+    if(panel) camera.translateX(panel*Math.min(1.28,Math.max(0,3.1-camera.aspect)));
     camera.updateMatrixWorld();
-    environment(dt*(b.slow?.2:1),camera,finale,b.slow,hero.root.position,b.enemies[0]?.drop && b.enemies[0].heavy);
+    environment(dt*(b.slow?.2:1),camera,finale,b.slow,hero.root.position,b.enemies[0]?.drop && b.enemies[0].heavy,lastBell);
     for(const batch of batches) batch.count=0;
     zones.frame(b,dt);
     if(ghost) {
@@ -219,8 +228,8 @@ export function createView(canvas) {
         reticle.style.left=(project.x+1)*50+"%";
       }
     }
-    vfx.frame(b,dt,camera,hero);
-    imprint(floorShadow,b.x,.018,b.z,1.85,1.34,1,-Math.PI/2,0,0);
+    const shadow=1-hero.root.position.y*.14;
+    imprint(floorShadow,b.x,.018,b.z,1.85*shadow,1.34*shadow,1,-Math.PI/2,0,0);
     for(const {shin} of hero.limbs) {
       project.set(0,-.446,.04);
       shin.localToWorld(project);
@@ -230,7 +239,7 @@ export function createView(canvas) {
       const {x,y,z,pitch,yaw:angle,roll,stretch,glow:charge}=pose;
       const depth=(x-b.x)*sin(yaw)+(z-b.z)*cos(yaw);
       const lateral=Math.abs((x-b.x)*cos(yaw)-(z-b.z)*sin(yaw));
-      const hide=depth>h*.58 || (depth>-.16 && lateral<scale*1.12+.21);
+      const hide=!lastBell && (depth>h*.58 || (depth>-.16 && lateral<scale*1.12+.21) || (e.drop && depth>0));
       const group=bells[e.kind];
       const batch=hide?group.near:group.body;
       if(e.kind==="fan") {
@@ -278,15 +287,16 @@ export function createView(canvas) {
       drawBell(e,{x:e.x+jitter,y:k*.24,z:e.z,pitch:-k*.54,yaw:e.angle,roll:k*.32,
         stretch:1-.45*sin(k*Math.PI),glow:1},e.heavy?1.14:.72);
     }
+    vfx.frame(b,dt,camera,hero);
     const labels=[];
     const {clientWidth:width,clientHeight:height}=canvas;
     const font=T.MathUtils.clamp(Math.min(width*.021,height*.038),20,36);
-    words.sort((a,b)=>Number(a.type!=="soul")-Number(b.type!=="soul"));
+    words.sort((a,b)=>Number(a.type!=="soul")-Number(b.type!=="soul") || b.t-a.t);
     for(let i=0;i<words.length;i++) {
       const w=words[i];
       w.t-=dt;
       const name=w.type==="soul";
-      if (w.t<0 || (b.cleared && !name)) { w.node.remove(); words.splice(i--,1);continue; }
+      if (w.t<=0 || (b.cleared && !name)) { w.node.remove(); words.splice(i--,1);continue; }
       project.set(w.x,w.y+(name?(1.08-w.t)*2.35:.85-w.t),w.z).project(camera);
       const half=name?font*(.54*w.node.textContent.length+.4):font*2;
       const x=T.MathUtils.clamp((1+project.x)*width/2,half,width-half);
@@ -304,10 +314,12 @@ export function createView(canvas) {
           while(overlaps(top)) top-=line;
         }
         w.row=Math.round((base-top)/line);
-        labels.push({x,top,half});
+      } else if(overlaps(top)) {
+        w.node.remove(); words.splice(i--,1);continue;
       }
+      labels.push({x,top,half});
       w.node.style.transform=`translate(-50%,-50%) translate(${x}px,${top}px) scale(${name?1:1+Math.max(0,w.t-.6)*2})`;
-      w.node.style.opacity=project.z>1 || (name?w.t>1.08:overlaps(top))?0:Math.min(1,w.t*3);
+      w.node.style.opacity=project.z>1 || (name && w.t>1.08)?0:Math.min(1,w.t*3);
     }
     for (const batch of batches) {
       batch.instanceMatrix.needsUpdate=true;
@@ -316,5 +328,5 @@ export function createView(canvas) {
     canvas.style.filter=reduced.matches?"":cutIn?"saturate(.55) brightness(.82)":flash?`brightness(${1+flash})`:"";
     renderer.render(scene,camera);
   }
-  return {frame,react};
+  return {frame,react,resize};
 }

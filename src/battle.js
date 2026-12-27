@@ -43,9 +43,9 @@ function confine(object, radius) {
 
 export class Battle {
   x = 0; y = 0; z = 0; vy = 0; facing = Math.PI;
-  hp = 100; energy = 0; cooldown = 0; invincible = 0;
+  hp = 100; hitsTaken = 0; energy = 0; cooldown = 0; invincible = 0;
   sprint = 0; dashWait = 0; freeze = 0; slow = 0; boost = 0;
-  stride = 0; running = 0; step = 0; chain = 0;
+  stride = 0; running = 0; brace = 0; step = 0; chain = 0;
   move = null; elapsed = 0; active = 0; ms = 0;
   enemies = []; shots = []; kills = []; events = [];
   stats = summarize([]);
@@ -184,6 +184,10 @@ export class Battle {
       this.events.push({type:"echo"});
       return;
     }
+    // The blade turns toward the closest hit after testing the original arc.
+    if(m.name==="one" || m.name==="two" || m.name==="three") {
+      m.sweep={x:this.x,z:this.z,angle:this.facing};
+    }
     const hits = this.enemies.filter(e=>{
       if(e.drop) return false;
       if (m.width) return inside({x:this.x,z:this.z,angle:this.facing,radius:m.reach,width:m.width},e);
@@ -224,11 +228,12 @@ export class Battle {
     this.slow=Math.max(0,this.slow-dt);
     this.elapsed += dt;
 
-    for (const key of ["invincible","cooldown","sprint","dashWait","chain","castWait","boost"]) {
+    for (const key of ["invincible","cooldown","sprint","dashWait","chain","castWait","boost","brace"]) {
       this[key] = Math.max(0, this[key] - dt);
     }
     const x = input.x || 0, z = input.z || 0, amount = Math.min(1, Math.hypot(x,z));
     const direction = amount ? Math.atan2(x,z) : this.facing;
+    const reverse=!this.y && this.running>.65 && !this.move && !this.sprint && Math.cos(direction-this.facing)<-.65;
     this.aiming=!!input.aiming;
     if (this.aiming || input.shot || input.beam) this.aimAt(input.aim ?? this.facing);
     if (input.dash && !this.dashWait && !this.move?.cost) {
@@ -260,8 +265,13 @@ export class Battle {
         this.attack(["one","two","three"][this.step]);
       }
     }
+    const airborne=this.y>0;
     this.vy -= 24 * dt;
     this.y = Math.max(0, this.y + this.vy * dt);
+    if(!this.y && (airborne || reverse)) {
+      this.brace=.14;
+      this.events.push({type:"brake",x:this.x,z:this.z});
+    }
     if (!this.y) this.vy = 0;
 
     const m = this.move;
@@ -291,7 +301,7 @@ export class Battle {
     }
     confine(this,14);
     const travel = Math.hypot(prevX - this.x, prevZ - this.z);
-    if (!this.sprint) this.stride += travel * 1.6;
+    if (!this.sprint) this.stride += travel * 2.3;
     this.running += (Math.min(1,travel / (dt * 5)) - this.running) * Math.min(1, dt * 19);
 
     this.updateShots(dt);
@@ -355,6 +365,7 @@ export class Battle {
           this.events.push({type:"impact",cast});
           if (inside(cast,this) && !this.invincible && this.y<.72) {
             const damage=e.heavy?32:pattern.damage+Math.min(9,this.wave-1);
+            this.hitsTaken++;
             this.hp=Math.max(0,this.hp-damage);
             this.recoil=.25;
             this.away=Math.atan2(this.x-cast.x,this.z-cast.z);

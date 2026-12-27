@@ -70,6 +70,40 @@ function part(parent, draw) {
 }
 
 const sides = [-1,1];
+function katana() {
+  const points=[],colors=[],indices=[];
+  const rows=48;
+  for(const side of sides) {
+    for(let j=0;j<=rows;j++) {
+      const t=j/rows, z=.14+.76*t;
+      const tip=Math.max(0,(t-.875)*8);
+      const width=.064*(1-.25*t)*(1-tip);
+      const back=.032+.055*t*t-.023*tip;
+      const hamon=.29+.055*Math.sin(6*Math.PI*t);
+      const gleam=Math.exp(-((t-.68)**2)/.022);
+      const bands=[[0,0,0xffffff],[.09,.004,0xfbffff],[hamon-.038,.007,0xc1d9e8],
+        [hamon,.008,0xffffff],[hamon+.038,.009,0xe6f3fa],[.74,.014,0x9aaec4],
+        [.79,.014,0xfafaff],[.89,.011,0xdde4ea],[.91,.01,0x4284b2],[1,0,0x253c63]];
+      const first=points.length/3;
+      for(const [i,[height,x,tint]] of bands.entries()) {
+        points.push(side*x*(1-tip),back-width*(1-height),z);
+        const color=new T.Color(tint);
+        if(height>.3 && height<.9) color.lerp(new T.Color(0xffbc75),gleam*(height-.22));
+        color.toArray(colors,colors.length);
+        if(!j||!i) continue;
+        const a=first+i-bands.length-1, b=first+i-1;
+        indices.push(a,a+1,b);
+        if(j<rows) indices.push(b,a+1,b+1);
+      }
+    }
+  }
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute("position",new T.BufferAttribute(new Float32Array(points),3));
+  geometry.setAttribute("color",new T.BufferAttribute(new Float32Array(colors),3));
+  geometry.setIndex(indices);
+  return new T.Mesh(geometry,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}));
+}
+
 export function swordsman() {
   const root = group(), hips = group(root,0,.85), chest = group(hips,0,.13);
   const head = group(chest,0,.48), hair = group(head,0,.15,-.115);
@@ -183,19 +217,8 @@ export function swordsman() {
     ell(gold,0,0,.14,.094,.076,.018);
     for (let i=0;i<6;i++) box(gold,0,0,-.13+i*.045,.04,.04,.012,.36);
   });
-  const blade=part(sword,({box,sweep})=>{
-    for (let k=0;k<9;k++) {
-      const t=k/8, y=t*t*.064, z=.18+.085*k;
-      box(0x168fe5,0,y,z,.025,.057-.026*t**4,.09,0,0,-.18*t);
-      box(0x9dffff,0,y-.011,z,.028,.032-.02*t**4,.092,0,0,-.18*t);
-      box(snow,0,y-.024,z,.03,.009,.092,0,0,-.18*t);
-      box(0xffb45a,0,y+.02,z,.028,.009,.09,0,0,-.18*t);
-    }
-    for(const i of sides) sweep(snow,Array.from({length:26},(_,j)=>{
-      const t=j/25;
-      return [i*.014,t*t*.067-.008+.006*Math.sin(j*1.5),.15+.73*t,.004];
-    }),5);
-  });
+  const blade=katana();
+  sword.add(blade);
   sword.rotation.x = 1.15;
   for(const node of [chest,head,hair,...limbs.flatMap(l=>[l.leg,l.shin,l.hand,l.arm])]) {
     inkOutline(node.children.find(child=>child.isMesh));
@@ -203,9 +226,11 @@ export function swordsman() {
   return {root, hips, chest, head, hair, limbs, sword, blade};
 }
 
+export const bellMetal=kind=>kind==="fan"?0xba5232:bronze;
+
 export function bell(kind) {
   const root = group();
-  const metal=kind==="fan"?0xba5232:bronze;
+  const metal=bellMetal(kind);
   part(root,({lathe,ell,cone,ring,sweep})=>{
     lathe(metal,[[.56,.31],[.63,.32],[.598,.54],[.51,.72],[.76,.765],[.687,.923],
       [.592,1.3],[.526,1.74],[.497,1.88],[.419,2],[.282,2.064],[0,2.088]]);
@@ -313,6 +338,8 @@ export function pose(model,b,dt,finale=0) {
   const { root, hips, chest, head, hair, sword, blade, limbs } = model;
   const { sin, cos } = Math;
   const motion = b.move, t = b.elapsed, air = Math.min(1,b.y*4);
+  const tuck=air*T.MathUtils.smoothstep(b.vy,-6,5);
+  const brace=sin(Math.PI*b.brace/.14);
   const p = motion ? Math.min(1, motion.age / motion.duration) : 0;
   const offset = motion ? motion.age-motion.windup : 0;
   const strike = motion ? T.MathUtils.smoothstep(offset,-.085,.085) : 0;
@@ -331,14 +358,15 @@ export function pose(model,b,dt,finale=0) {
   const away = (b.away??0)-root.rotation.y;
   const dash = Math.max(0,Math.min(1,(.78-b.dashWait)*28,(b.dashWait-.5)*10));
   const plant=motion?.step ? T.MathUtils.smoothstep(Math.abs(offset),0,.1) : 1;
-  const running = b.running*(1-dash)*plant;
+  const running = b.running*(1-dash)*plant*(1-air)*(1-.78*brace);
   root.position.set(b.x,b.y,b.z);
   const turn = b.facing - root.rotation.y;
   root.rotation.y += Math.atan2(sin(turn),cos(turn)) * (motion?.contact ? 1 : 1-Math.exp(-dt*(motion?48:19)));
-  hips.position.y = .85 + .014*sin(3*t) + running*(.045*Math.abs(cos(b.stride))-.069) - dash*.16 - amount*.055 - sink*.15 - hurt*(b.kneel?.34:.15);
+  hips.position.y = .85 + .014*sin(3*t)*(1-running) + running*(.055*cos(b.stride)**2-.068)
+    - dash*.16 - amount*.055 - sink*.15 - hurt*(b.kneel?.34:.15) - .09*brace;
   hips.rotation.y = -.09*sin(b.stride)*running + spin + (cut?.23*side*amount:0);
   chest.rotation.set(.085 + running*.25 + dash*.68 + amount*(raise?-.18:.13), sweep*1.03 + .17*sin(b.stride)*running, -.12*sweep-.23*dash);
-  chest.rotation.x+=.33*sink+.99*(hurt-kneel)*cos(away)+.82*kneel;
+  chest.rotation.x+=.33*sink+.99*(hurt-kneel)*cos(away)+.82*kneel+.36*brace+.31*tuck-.12*air;
   chest.rotation.z-=.99*hurt*sin(away);
   if(cut) chest.rotation.y-=side*.48*amount;
   head.rotation.set(-chest.rotation.x*.59,-chest.rotation.y*.55,.042*sin(t*1.9));
@@ -346,16 +374,18 @@ export function pose(model,b,dt,finale=0) {
   for(const {i,arm,hand,leg,shin,tails} of limbs) {
     const gait = sin(b.stride)*i*running;
     // Lengthen the swing at the ends without speeding up the planted foot.
-    leg.rotation.x = -gait*(.74+.32*gait**4) - .18*running - air*(i===1?.97:-.22)*(1-dash) - dash*i*.91 - i*.34*amount;
+    leg.rotation.x = -gait*(.52+.18*gait**4) - .18*running - dash*i*.91 - i*.34*amount;
+    leg.rotation.x-=(tuck*.84+i*air*.48)*(1-dash)+brace*(.5+.2*i);
     leg.rotation.z = i*(.13 + .13*amount);
-    shin.rotation.x = running*(.19+Math.max(0,cos(b.stride)*i)*1.07)+air*.71*(1-dash) + dash*(i>0?.95:.06) + amount*.17;
+    shin.rotation.x = running*(.19+Math.max(0,cos(b.stride)*i)*1.07)+(air*.23+tuck*1.06)*(1-dash)
+      + dash*(i>0?.95:.06) + amount*.17 + brace*.98;
     leg.rotation.x-=sink*.63+.23*hurt+kneel*(i===1?1.26:-.43);
     shin.rotation.x+=sink*1.14+hurt*.46+kneel*(i===1?1.04:1.25);
     arm.rotation.x = gait*.66 - .11 - (i<0 ? (raise?2.38:1.37) : .48)*amount + dash*(i<0?.88:-1.45);
     arm.rotation.y = i<0 ? sweep*1.31 : -.26*sweep;
     arm.rotation.z = i*(.245+.12*running+.06*sin(t*3)+.43*air+.54*amount);
     arm.rotation.z+=i*1.04*(hurt-kneel);
-    arm.rotation.x-=hurt*.86-kneel*(i===1?1.4:.3);
+    arm.rotation.x-=hurt*.86-kneel*(i===1?1.4:.3)+i*(tuck-.38*air)+brace*.34;
     if(i<0) arm.rotation.x+=raise?charge*.9:overhead?amount*(strike*2.1-1.2):cut?.44*side*amount:0;
     hand.rotation.x = -.12 - running*.32 - amount*.29;
     for(let k=0;k<tails.length;k++) {
@@ -367,6 +397,7 @@ export function pose(model,b,dt,finale=0) {
   }
   sword.rotation.set(.68-amount*.5 + running*.92+dash*1.52+(thrust?amount*1.55:0), -.62+1.76*sweep, -.68+amount*.8);
   blade.scale.set(1,1,1);
+  blade.rotation.z=0;
   blade.position.z=0;
   if (motion && !raise && !thrust) {
     // Extend only the luminous edge, keeping the guard in the hand.
@@ -414,6 +445,7 @@ export function pose(model,b,dt,finale=0) {
     sword.parent.worldToLocal(tip).sub(sword.position);
     sword.quaternion.slerp(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,0,1),tip.normalize()),k);
     blade.scale.lerp(new T.Vector3(1,1,1),k);
+    blade.rotation.z=1.1*k;
     blade.position.z*=1-k;
   }
 }
@@ -424,7 +456,7 @@ export function bellPose(e,time) {
   const release=age===undefined?0:1-T.MathUtils.smoothstep(age,0,.35);
   const bounce=Math.sin(time*7+e.id);
   let x=e.x,z=e.z,y=.05+Math.abs(bounce)*.16+e.stun;
-  let pitch=e.stun*1.83,yaw=e.angle,roll=bounce*.09,stretch=1;
+  let pitch=-e.stun*.8,yaw=e.angle,roll=bounce*.09,stretch=1;
   if(e.drop) y=6*(1-(1-e.drop/.4)**2);
   if (cast || e.impact) {
     y=.05;
