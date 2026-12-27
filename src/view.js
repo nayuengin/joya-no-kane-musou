@@ -76,7 +76,7 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
   function resize() {
     const w = canvas.clientWidth || window.innerWidth;
     const h = canvas.clientHeight || window.innerHeight;
-    const ratio = Math.min(devicePixelRatio, pixelLimit, Math.sqrt(2300000 / (w * h)));
+    const ratio = Math.min(devicePixelRatio, pixelLimit, Math.sqrt((1920 * 1080) / (w * h)));
     if (w !== viewW || h !== viewH || ratio !== pixelRatio) {
       renderer.setDrawingBufferSize(w, h, ratio);
       viewW = w;
@@ -106,24 +106,21 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
 
   function setHero(heroId = DEFAULT_HERO) {
     if (hero?.heroId === heroId) return;
-    if (hero) hero.root.visible = false;
-    if (ghostRig) ghostRig.root.visible = false;
+    // Three updates world matrices even on invisible branches.
+    if (hero) scene.remove(hero.root, ghostRig.root);
     let nextHero = heroRigs.get(heroId);
     if (!nextHero) {
       nextHero = heroRig(heroId);
-      scene.add(nextHero.root);
       heroRigs.set(heroId, nextHero);
     }
     let nextGhost = ghostRigs.get(heroId);
     if (!nextGhost) {
       nextGhost = heroGhost(heroId, afterglow);
-      nextGhost.root.visible = false;
-      scene.add(nextGhost.root);
       ghostRigs.set(heroId, nextGhost);
     }
     hero = nextHero;
     ghostRig = nextGhost;
-    hero.root.visible = true;
+    scene.add(hero.root, ghostRig.root);
     ghostRig.root.visible = false;
     afterglow.color.setHex(getHero(heroId).ghostTint);
   }
@@ -177,7 +174,8 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
   const reticle = document.querySelector("#reticle");
   const numbersEl = document.querySelector("#numbers");
   const flashEl = document.querySelector("#flash");
-  const temp = new T.Object3D(), color = new T.Color(), look = new T.Vector3(), project = new T.Vector3();
+  const matrix = new T.Matrix4(), angles = new T.Euler(0, 0, 0, "YXZ"), scale = new T.Vector3();
+  const color = new T.Color(), look = new T.Vector3(), project = new T.Vector3();
   const tempGlyph = new T.Vector3();
   const flying = [], words = [], warnings = [], wordPool = [];
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -226,12 +224,10 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
 
   function imprint(batch, x, y, z, sx, sy, sz, rx, ry, rz, tint, orientation) {
     if (batch.count === batch.instanceMatrix.count) return;
-    temp.position.set(x, y, z);
-    temp.scale.set(sx, sy, sz);
-    if (orientation) temp.quaternion.copy(orientation);
-    else temp.rotation.set(rx, ry, rz, "YXZ");
-    temp.updateMatrix();
-    batch.setMatrixAt(batch.count, temp.matrix);
+    if (orientation) matrix.makeRotationFromQuaternion(orientation);
+    else matrix.makeRotationFromEuler(angles.set(rx, ry, rz));
+    matrix.scale(scale.set(sx, sy, sz)).setPosition(x, y, z);
+    batch.setMatrixAt(batch.count, matrix);
     if (tint !== undefined) batch.setColorAt(batch.count, color.set(tint));
     batch.count++;
   }
@@ -380,7 +376,7 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
       if (afterglow.opacity <= 0) { ghostRig.root.visible = false; ghostActive = false; }
     }
     if (reticle) {
-      reticle.hidden = !b.aiming;
+      if (reticle.hidden !== !b.aiming) reticle.hidden = !b.aiming;
       if (b.aiming) {
         const target = b.target ?? { x: b.x + sin(b.aim) * 10, z: b.z + cos(b.aim) * 10 };
         project.set(target.x, target.heavy ? 1.78 : 1.24, target.z).project(camera);
@@ -415,13 +411,13 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
       imprint(batch, x, y, z, sx, scale * stretch, sx, bp, angle, roll, e.heavy && e.exposed && e.hp > e.guard ? 0x80ffda : e.tint);
       if (hide) return;
       if (Math.hypot(x - b.x, z - b.z) < 6) {
-        group.ink.setMatrixAt(group.ink.count++, temp.matrix);
+        group.ink.setMatrixAt(group.ink.count++, matrix);
       }
       if (charge > 0) {
         const height = e.kind === "line" ? 1.18 : e.kind === "circle" ? .81 : 1;
         const front = e.kind === "line" ? .88 : e.kind === "circle" ? 1.14 : 1;
         const mouth = e.kind === "fan" && e.impact;
-        project.set(0, (mouth ? .59 : 1.49) * height, .72 * front).applyMatrix4(temp.matrix);
+        project.set(0, (mouth ? .59 : 1.49) * height, .72 * front).applyMatrix4(matrix);
         const size = scale * (.35 + .8 * charge);
         imprint(eyes, project.x, project.y, project.z, size, size * (mouth ? .83 : .55), 1, 0, 0, 0,
           e.stun ? 0xffffbc : 0xff5324, camera.quaternion);
@@ -572,8 +568,10 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
           : (renderer.compile(scene, camera), Promise.resolve())
       );
       await ready;
-      if (!previous && canvas.parentElement?.hidden) {
+      if (!previous && canvas.parentElement.id === "portrait") {
         withGroupVisible(() => {
+          // Upload buffers while the preview is hidden. resize() restores the crop.
+          renderer.setScissor(0, 0, 1, 1);
           camera.position.set(0, 6, 8);
           camera.lookAt(0, 1, 0);
           camera.updateMatrixWorld();
