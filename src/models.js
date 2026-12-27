@@ -241,37 +241,40 @@ export function lantern() {
 export function pose(model,b,dt) {
   const { root, hips, chest, head, hair, sword, limbs } = model;
   const { sin, cos } = Math;
-  const motion = b.move, t = b.elapsed, running = b.running, air = Math.min(1,b.y*4);
+  const motion = b.move, t = b.elapsed, air = Math.min(1,b.y*4);
   const p = motion ? Math.min(1, motion.age / motion.duration) : 0;
   const strike = motion ? Math.min(1, Math.max(0,(motion.age-motion.windup+.095)/.19)) : 0;
   const amount = motion ? Math.min(1, motion.age*23, (1-p)*3.5) : 0;
   const side = motion?.name === "two" ? -1 : 1;
-  const sweep = amount * side * (strike*2-1);
+  const thrust = motion?.name==="shot" || motion?.name==="beam";
+  const raise = motion?.name==="heal" || motion?.name==="ult";
+  const sweep = amount * (thrust ? .34-strike*.64 : raise ? .2 : side * (strike*2-1));
   const spin = motion && ["three","skill"].includes(motion.name) ? strike*Math.PI*2 : 0;
-  const dash = b.sprint > 0 ? Math.min(1,b.sprint*10) : 0;
+  const dash = Math.max(0,Math.min(1,(.78-b.dashWait)*28,(b.dashWait-.5)*10));
+  const running = b.running*(1-dash);
   root.position.set(b.x,b.y,b.z);
   const turn = b.facing - root.rotation.y;
   root.rotation.y += Math.atan2(sin(turn),cos(turn)) * (1-Math.exp(-dt*(motion?48:19)));
-  hips.position.y = .85 + .014*sin(3*t) + running*(.045*Math.abs(cos(b.stride))-.069) - dash*.15 - amount*.055;
+  hips.position.y = .85 + .014*sin(3*t) + running*(.045*Math.abs(cos(b.stride))-.069) - dash*.16 - amount*.055;
   hips.rotation.y = -.09*sin(b.stride)*running + spin;
-  chest.rotation.set(.085 + running*.25 + dash*.5 + amount*.13, sweep*1.03 + .17*sin(b.stride)*running, -.12*sweep);
+  chest.rotation.set(.085 + running*.25 + dash*.68 + amount*(raise?-.18:.13), sweep*1.03 + .17*sin(b.stride)*running, -.12*sweep-.23*dash);
   head.rotation.set(-chest.rotation.x*.59,-chest.rotation.y*.55,.042*sin(t*1.9));
   hair.rotation.set(.13*sin(t*6)+.1*running,-.16*sin(5*t),.12*cos(t*4));
   for(const {i,arm,hand,leg,shin,tails} of limbs) {
     const gait = sin(b.stride)*i*running;
-    leg.rotation.x = -gait*.74 - .18*running - air*(i===1?.97:-.22) - dash*i*.69 - i*.34*amount;
+    leg.rotation.x = -gait*.74 - .18*running - air*(i===1?.97:-.22)*(1-dash) - dash*i*.91 - i*.34*amount;
     leg.rotation.z = i*(.13 + .13*amount);
-    shin.rotation.x = running*(.19+Math.max(0,-cos(b.stride)*i)*1.07)+air*.71 + dash*.39 + amount*.17;
-    arm.rotation.x = gait*.66 - .11 - (i<0 ? 1.37 : .48)*amount + dash*.71;
+    shin.rotation.x = running*(.19+Math.max(0,-cos(b.stride)*i)*1.07)+air*.71*(1-dash) + dash*(i>0?.95:.06) + amount*.17;
+    arm.rotation.x = gait*.66 - .11 - (i<0 ? (raise?2.38:1.37) : .48)*amount + dash*(i<0?.88:-1.45);
     arm.rotation.y = i<0 ? sweep*1.31 : -.26*sweep;
     arm.rotation.z = i*(.245+.12*running+.06*sin(t*3)+.43*air+.54*amount);
     hand.rotation.x = -.12 - running*.32 - amount*.29;
     for(let k=0;k<tails.length;k++) {
       const joint=tails[k];
-      joint.rotation.x = (k===0 ? -.58 + running*.54 : .048) + .12*sin(t*5.2-k*.77+i) + (k===0?amount*.49:0);
+      joint.rotation.x = (k===0 ? -.58 + running*.54 + dash*.18 : .048) + .12*sin(t*5.2-k*.77+i) + (k===0?amount*.49:0);
       joint.rotation.y = k===0 ? -.47*i + .33*sweep : .084*sin(4*t-k*.8);
       joint.rotation.z = k===0 ? i*1.12 : .09*cos(t*4-k*.79);
     }
   }
-  sword.rotation.set(.68-amount*.5 + running*.92, -.62+1.76*sweep, -.68+amount*.8);
+  sword.rotation.set(.68-amount*.5 + running*.92+dash*1.52+(thrust?amount*1.55:0), -.62+1.76*sweep, -.68+amount*.8);
 }

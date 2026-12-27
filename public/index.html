@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>除夜の鐘無双 ｜ なゆえんじん</title>
-  <meta name="description" content="襲い来る除夜の鐘を、刀一本で斬り伏せろ。雪の境内で連撃をつなぎ、世界番付に挑む無料の3Dアクション。">
+  <meta name="description" content="迫り来る除夜の鐘を108体倒すまで、何秒かかる？ 三連斬りと射撃、3つの奥義で世界番付に挑む無料の3Dアクション。">
   <meta property="og:title" content="除夜の鐘無双">
   <meta property="og:description" content="百八の煩悩、斬って鳴らせ。無料で遊べるブラウザ3Dアクション。">
   <meta property="og:image" content="https://joya.nayuengin.dev/hero.jpg">
@@ -49,41 +49,53 @@
     <div id="damage"></div>
     <div class="status">
       <div id="vitals"><img src="/flower.svg" alt=""><span id="bar"><i></i></span><strong id="life">100</strong></div>
-      <div class="progress"><span id="wave"></span><time id="clock">0:00</time></div>
+      <div class="progress"><span id="wave"></span><span id="buff"></span></div>
     </div>
-    <div class="score"><div><small>得点</small><b id="points">0</b></div><span id="kills">0</span> 撃破</div>
+    <div class="race"><time id="clock">0:00.000</time><div><span id="kills">0</span> / 108 撃破</div></div>
+    <div class="score"><small>得点</small><b id="points">0</b></div>
     <div id="combo" hidden><b></b>連撃</div>
+    <div id="reticle" hidden></div>
+    <div id="danger" hidden></div>
     <div id="announce"></div>
     <div id="ticker" aria-hidden="true"></div>
     <div id="lesson">長押しで連続攻撃</div>
     <div id="controls">
       <div id="stick" aria-label="移動スティック"><i></i></div>
       <div class="keys"><kbd>WASD</kbd> 移動　<kbd>ドラッグ</kbd> 視点</div>
+      <div class="arts">
+        <div class="gauge">奥義 <b id="energy">0</b><i></i></div>
+        <button data-act="beam" aria-label="奥義 天破 直線貫通">天破<small>40</small><kbd>R</kbd></button>
+        <button data-act="heal" aria-label="奥義 迎春 回復と攻撃強化">迎春<small>60</small><kbd>F</kbd></button>
+        <button data-act="ult" aria-label="奥義 百八響 全体攻撃">百八響<small>100</small><kbd>Q</kbd></button>
+      </div>
       <div class="actions">
         <button data-act="jump" aria-label="ジャンプ">跳<kbd>Space</kbd></button>
         <button data-act="dash" aria-label="ダッシュ回避">避<kbd>Shift</kbd></button>
         <button data-act="skill" aria-label="スキル 月輪">技<small></small><kbd>E</kbd></button>
-        <button data-act="ult" aria-label="必殺技 百八響">奥義<small></small><kbd>Q</kbd></button>
+        <button data-act="shot" aria-label="長押しで照準、離して射撃">射<kbd>K</kbd></button>
         <button data-act="attack" aria-label="通常攻撃">斬<kbd>左クリック</kbd></button>
       </div>
     </div>
-    <div id="cutin" hidden aria-hidden="true"><div>奥義<b>百八響</b></div></div>
+    <div id="cutin" hidden aria-hidden="true"><div>奥義<b></b></div></div>
   </section>
 </main>
 <dialog id="info">
   <button class="close round" aria-label="閉じる"><svg><use href="#close"/></svg></button>
   <h2>遊び方</h2>
-  <p>鐘に囲まれる前に斬り伏せよう。<br>足元の赤い輪は、鐘が飛びかかる合図。</p>
+  <p>108体の鐘を倒すまでのタイムを競います。<br>赤い予兆が満ちる前に範囲の外へ！</p>
   <dl>
     <dt>移動</dt><dd>WASD ／ 左のスティック</dd>
     <dt>視点</dt><dd>画面をドラッグ</dd>
     <dt>斬</dt><dd>左クリック・J ／ 長押しで三連斬り</dd>
-    <dt>避</dt><dd>Shift ／ 一瞬無敵になるダッシュ</dd>
+    <dt>射</dt><dd>右クリック・K ／ 長押しで狙い、離して発射。「射」をドラッグしても狙える</dd>
+    <dt>避</dt><dd>Shift ／ 一瞬無敵に。攻撃の直前にかわすと敵が減速し、ゲージが24増える</dd>
     <dt>跳</dt><dd>Space ／ ジャンプで攻撃をかわす</dd>
     <dt>技</dt><dd>E ／ 周囲をなぎ払う「月輪」。再使用は6秒後</dd>
-    <dt>奥義</dt><dd>Q ／ ゲージが満ちたら「百八響」で一掃</dd>
+    <dt>天破</dt><dd>R ／ 40消費。正面の鐘をまとめて貫く</dd>
+    <dt>迎春</dt><dd>F ／ 60消費。体力を35回復し、6秒間、斬・射・月輪の威力が2倍に</dd>
+    <dt>百八響</dt><dd>Q ／ 100消費。境内の鐘を一掃</dd>
   </dl>
-  <p>2.5秒以内に次の鐘を倒すと連撃がつながる。15秒ごとに敵が強くなり、得点の倍率も上がる。108体を倒した先も、体力が尽きるまで戦いは続く。</p>
+  <p>円は外へ、扇と直線は横へ。輪の中心は安全です。斬・射・月輪を当てて奥義ゲージをためましょう。2.5秒以内に次の鐘を倒すと連撃がつながります。</p>
   <button class="primary" data-close>戻る</button>
 </dialog>
 <dialog id="paused">
@@ -93,10 +105,10 @@
 </dialog>
 <dialog id="result">
   <h2>戦績</h2>
-  <div class="final"><b id="total"></b> 点</div>
-  <div class="summary"><span>撃破<b id="count"></b></span><span>最大連撃<b id="best"></b></span><span>生存時間<b id="time"></b></span></div>
+  <div class="final"><b id="time"></b></div>
+  <div class="summary"><span>撃破<b id="count"></b></span><span>最大連撃<b id="best"></b></span><span>得点<b id="total"></b></span></div>
   <form id="entry">
-    <label for="name">世界番付に載せる名前（1〜12文字）</label>
+    <label for="name">世界番付で公開する名前（1〜12文字）</label>
     <div><input id="name" required maxlength="12" autocomplete="off" placeholder="名前を入力"><button>登録</button></div>
   </form>
   <p id="notice" role="status"></p>

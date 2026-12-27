@@ -2,6 +2,8 @@ import * as T from "three";
 import { bell, swordsman, pose } from "./models.js";
 import { halo, stage } from "./stage.js";
 import { LIMIT } from "./rules.js";
+import { effects } from "./effects.js";
+import { telegraphs } from "./telegraphs.js";
 
 function instances(parent, geometry, material, size) {
   const batch = new T.InstancedMesh(geometry,material,size);
@@ -11,7 +13,6 @@ function instances(parent, geometry, material, size) {
   return batch;
 }
 
-const tau = 2 * Math.PI;
 const { sin, cos } = Math;
 
 export function createView(canvas) {
@@ -31,44 +32,36 @@ export function createView(canvas) {
   scene.add(hero.root);
   const environment=stage(scene,glow);
   const enemy=instances(scene,template.geometry,template.material,LIMIT*2);
-  const struck=instances(scene,template.geometry,new T.MeshBasicMaterial({color:0xffedb2}),LIMIT);
+  const illuminated=template.material.clone();
+  illuminated.emissive.set(0x923d0c);
+  const struck=instances(scene,template.geometry,illuminated,LIMIT);
   const veil=template.material.clone();
-  veil.alphaHash=true;
-  veil.opacity=.19;
+  veil.transparent=true;
+  veil.depthWrite=false;
+  veil.opacity=.12;
   const near=instances(scene,template.geometry,veil,LIMIT);
   const floorShadow=instances(scene,new T.PlaneGeometry(), new T.MeshBasicMaterial({
     color:0x101035,transparent:true,opacity:.86,depthWrite:false,map:glow
   }),LIMIT+1);
-  const warning=instances(scene,new T.RingGeometry(.87,1,32),new T.MeshBasicMaterial({
-    color:0xff3c27,transparent:true,opacity:.91,depthWrite:false
-  }),LIMIT);
-  const sparks=instances(scene,new T.OctahedronGeometry(),new T.MeshBasicMaterial({
-    blending:T.AdditiveBlending, transparent:true, depthWrite:false
-  }),480);
+  const zones=telegraphs(scene);
+  const afterglow=new T.MeshBasicMaterial({color:0x53eaff,transparent:true,depthWrite:false,
+    blending:T.AdditiveBlending});
+  const reticle=document.querySelector("#reticle");
   const temp=new T.Object3D(), color=new T.Color(), look=new T.Vector3(), project=new T.Vector3();
-  const flying=[], grains=[], words=[], arcs=[];
-  const ring=new T.RingGeometry(.978,1,80);
-  const cut=new T.RingGeometry(.72,1,72,1,0,4.65);
-  const moon=new T.RingGeometry(.89,1,96);
-  const core=new T.RingGeometry(.943,.974,72,1,0,4.65);
+  const flying=[], words=[];
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
-  let kick=0, flash=0, previous;
-  function imprint(batch,x,y,z,sx,sy,sz,rx,ry,rz,tint) {
+  const vfx=effects(scene,glow,instances,imprint,reduced);
+  let kick=0, flash=0, previous, ghost;
+  function imprint(batch,x,y,z,sx,sy,sz,rx,ry,rz,tint,orientation) {
     if (batch.count===batch.instanceMatrix.count) return;
     temp.position.set(x,y,z);
     temp.scale.set(sx,sy,sz);
-    temp.rotation.set(rx,ry,rz,"YXZ");
+    if (orientation) temp.quaternion.copy(orientation);
+    else temp.rotation.set(rx,ry,rz,"YXZ");
     temp.updateMatrix();
     batch.setMatrixAt(batch.count,temp.matrix);
     if (tint!==undefined) batch.setColorAt(batch.count,color.set(tint));
     batch.count++;
-  }
-  function burst(x,y,z,n,gold) {
-    for(let j=0;j<n && grains.length<480;j++) {
-      const a=Math.random()*tau,v=1+Math.random()*7;
-      grains.push({x,y,z,dx:sin(a)*v,dy:Math.random()*8,dz:cos(a)*v,a,t:.24+Math.random()*.4,
-        color:j%3===0 ? 0xffffff : gold ? 0xff961a : 0x59dfff});
-    }
   }
   function glyph(x,y,z,value,type) {
     const node=document.createElement("b");
@@ -77,57 +70,45 @@ export function createView(canvas) {
     document.querySelector("#numbers").append(node);
     words.push({node,x,y,z,t:.78});
   }
-  function arc(g,x,y,z,angle,size,col,life,tilt) {
-    const mesh=new T.Mesh(g,new T.MeshBasicMaterial({color:col,transparent:true,depthWrite:false,
-      side:T.DoubleSide,blending:T.AdditiveBlending}));
-    mesh.position.set(x,y,z);
-    mesh.rotation.order="YXZ";
-    mesh.rotation.set(-Math.PI/2+tilt,angle,g===ring ? 0 : -3.9);
-    scene.add(mesh);
-    arcs.push({mesh,life,size,age:0});
-  }
   function react(event,b) {
-    if (event.type==="dash") burst(b.x,.3,b.z,17,false);
+    vfx.react(event,b);
+    if (event.type==="dash" && !reduced.matches) {
+      ghost=hero.root.clone();
+      ghost.traverse(node=>{ if (node.isMesh) node.material=afterglow; });
+      scene.add(ghost);
+      afterglow.opacity=b.slow?.42:.21;
+    }
+    if (event.type==="impact") zones.impact(event.cast);
     if (event.type==="hurt") kick=.14;
     if (event.type!=="slash") return;
     const {move,hits}=event;
-    const area=move.arc===-1, ult=move.name==="ult", wide=move.name==="skill" || ult;
-    const size=ult?18:move.reach;
-    const tilt=area ? .03 : move.name==="one" ? .21 : -.25;
-    arc(cut,b.x,1.14+b.y,b.z,b.facing,size,wide?0xffab39:0x26caff,.26,tilt);
-    arc(core,b.x,1.14+b.y,b.z,b.facing,size,0xffffff,.21,tilt);
-    if (area) arc(ring,b.x,.18,b.z,0,size,wide?0xffcd47:0x73ecff,.31,0);
-    if (wide) {
-      arc(moon,b.x,.83,b.z,0,size,0xffb318,.51,0);
-      burst(b.x,1,b.z,67,true);
-    }
-    if (hits.length) { kick=area?.14:.074; flash=area?.23:.12; }
+    const beam=move.name==="beam", shot=move.name==="shot";
+    const area=move.arc===-1;
+    if (hits.length) { kick=shot?.03:area?.14:.074; flash=shot?.03:area?.1:.055; }
     hits.forEach((e,i)=>{
-      if (i<10) glyph(e.x,1.8+(i%3)*.24,e.z,move.damage,area?"critical":"hit");
-      burst(e.x,1,e.z,area?16:9,e.hp<=0);
-      if (e.hp<=0) {
-        flying.push({...e,age:0});
-        if(i<5) arc(ring,e.x,.64,e.z,0,1.6,0xffca48,.33,.22);
-      }
+      if (i<10) glyph(e.x,1.8+(i%3)*.24,e.z,move.damage,area||beam?"critical":"hit");
+      if (e.hp<=0) flying.push({...e,age:0});
     });
   }
 
-  const batches=[enemy,near,struck,floorShadow,warning,sparks];
+  const batches=[enemy,near,struck,floorShadow];
   function frame(b,dt,yaw,pitch) {
     if(previous!==b) {
       look.set(b.x,1.12,b.z);
       hero.root.rotation.y=b.facing;
       for (const w of words) w.node.remove();
-      for (const a of arcs) { scene.remove(a.mesh); a.mesh.material.dispose(); }
-      flying.length=grains.length=words.length=arcs.length=0;
+      vfx.clear();
+      flying.length=words.length=0;
+      if(ghost) { scene.remove(ghost); ghost=null; }
+      zones.clear();
       kick=flash=0;
       previous=b;
       resize();
     }
     const t=b.elapsed;
-    const cutIn=b.move?.name==="ult" && b.move.age<.85;
+    const cutIn=b.move?.name==="ult" && b.move.age<b.move.windup;
     pose(hero,b,dt);
-    const distance=(camera.aspect<.87?6.6:5.6) + (b.sprint>0?.46:0);
+    const distance=(camera.aspect<.87?6.9:6.1) + (reduced.matches?0:b.sprint*2.4);
     const zoom=cutIn?-.65:0;
     const follow=1-Math.exp(-dt*13);
     look.x+=(b.x-look.x)*follow;
@@ -143,48 +124,53 @@ export function createView(canvas) {
     camera.updateMatrixWorld();
     environment(dt,camera,b.kills.length);
     for(const batch of batches) batch.count=0;
+    zones.frame(b,dt);
+    if(ghost) {
+      afterglow.opacity-=dt*1.85;
+      if (afterglow.opacity<=0) { scene.remove(ghost); ghost=null; }
+    }
+    if (reticle) {
+      reticle.hidden=!b.aiming;
+      if(b.aiming) {
+        const target=b.target??{x:b.x+sin(b.aim)*10,z:b.z+cos(b.aim)*10};
+        project.set(target.x,target.heavy?1.78:1.24,target.z).project(camera);
+        const y=(1-project.y)*50;
+        const obscured=Math.abs(project.x)<.09 && y>34;
+        reticle.style.top=(obscured?34:y)+"%";
+        reticle.classList.toggle("locked",!!b.target);
+        reticle.style.left=(project.x+1)*50+"%";
+      }
+    }
+    vfx.frame(b,dt,camera,hero.sword);
     imprint(floorShadow,b.x,.018,b.z,1.85,1.34,1,-Math.PI/2,0,0);
+    function bells(x,z,scale,hit) {
+      const depth=(x-b.x)*sin(yaw)+(z-b.z)*cos(yaw);
+      const lateral=Math.abs((x-b.x)*cos(yaw)-(z-b.z)*sin(yaw));
+      if (depth>h*.35 || (depth>-.16 && lateral<scale*1.12+.21)) return near;
+      return hit&&!reduced.matches?struck:enemy;
+    }
     for(const e of b.enemies) {
       const scale=e.heavy?1.14:.72;
-      const depth=(e.x-b.x)*sin(yaw)+(e.z-b.z)*cos(yaw);
-      const lateral=Math.abs((e.x-b.x)*cos(yaw)-(e.z-b.z)*sin(yaw));
-      const occluding=depth>.45 && depth<h+1 && lateral<scale*.94;
       const hop=Math.sin(t*7+e.id);
-      const attack=e.tell>0;
-      if(!occluding) {
-        imprint(depth>h*.46?near:e.stun>.23&&!reduced.matches?struck:enemy,e.x,.05+Math.abs(hop)*.16+e.stun,e.z,scale,scale*(attack?.87:1),scale,
-          attack?-.34:e.stun*1.83,e.angle,hop*.105,
-          e.stun?0xffbaa0:attack?0xff7660:e.heavy?0xffb144:0xffffff);
-      }
+      const attack=e.cast;
+      const charge=attack?1-attack.remaining/attack.delay:0;
+      const lift=e.kind==="circle"?charge*charge*.81:0;
+      const lean=e.kind==="line"?charge*.6:charge*.31;
+      const sway=e.kind==="donut" && attack?sin(t*36)*.13:hop*.105;
+      const batch=bells(e.x,e.z,scale,e.stun>.23);
+      imprint(batch,e.x,.05+Math.abs(hop)*.16+e.stun+lift,e.z,scale,scale*(1-charge*.13),scale,
+        attack?-lean:e.stun*1.83,e.angle+(e.kind==="fan"?charge*.92:0),sway,
+        e.stun?0xffbaa0:attack?0xff7660:e.tint);
       imprint(floorShadow,e.x,.019,e.z,scale*3.1,scale*2.3,1,-Math.PI/2,0,0);
-      if (attack) {
-        const r=(e.heavy?3.1:2.2)*(1-e.tell*.34);
-        imprint(warning,e.x,.04,e.z,r,r,1,-Math.PI/2,0,0);
-      }
     }
     for(let i=flying.length-1;i>=0;i--) {
       const e=flying[i];
       e.age+=dt;
       if(e.age>.48) {flying.splice(i,1);continue;}
       const k=e.age/.48, s=(e.heavy?1.14:.72)*(1-k*k);
-      imprint(k<.106&&!reduced.matches?struck:enemy,e.x-sin(e.angle)*k*1.7,k*(1-k)*5,e.z-cos(e.angle)*k*1.7,s,s,s,-k*4,e.angle,k*3,0xffc573);
-    }
-    for(let i=arcs.length-1;i>=0;i--) {
-      const a=arcs[i], k=(a.age+=dt)/a.life;
-      if(k>=1) {
-        scene.remove(a.mesh); a.mesh.material.dispose(); arcs.splice(i,1);
-      } else {
-        a.mesh.scale.setScalar(a.size*(1-(1-k)**3));
-        a.mesh.material.opacity=a.mesh.geometry===moon ? Math.min(1,(1-k)*3) : (1-k)*(a.mesh.geometry===cut?.87:1.65);
-        if(a.mesh.geometry!==ring) a.mesh.rotation.y+=dt*6;
-      }
-    }
-    for(let i=grains.length-1;i>=0;i--) {
-      const g=grains[i];
-      g.t-=dt;
-      if (g.t<=0) {grains.splice(i,1);continue;}
-      g.x+=g.dx*dt; g.z+=g.dz*dt; g.y+=(g.dy-=dt*22)*dt;
-      imprint(sparks,g.x,g.y,g.z,.067*g.t,.32*g.t,.07*g.t,g.a,g.a*3,g.t*9,g.color);
+      const x=e.x-sin(e.angle)*k*1.7, z=e.z-cos(e.angle)*k*1.7;
+      const batch=bells(x,z,s,k<.11);
+      imprint(batch,x,k*(1-k)*5,z,s,s*(1-.5*Math.max(0,1-k*6)),s,-k*4,e.angle,k*3,0xffc573);
     }
     for(let i=words.length-1;i>=0;i--) {
       const w=words[i];
@@ -198,7 +184,7 @@ export function createView(canvas) {
       batch.instanceMatrix.needsUpdate=true;
       if(batch.instanceColor) batch.instanceColor.needsUpdate=true;
     }
-    canvas.style.filter=reduced.matches?"":cutIn?"saturate(.2) brightness(.58)":flash?`brightness(${1+flash})`:"";
+    canvas.style.filter=reduced.matches?"":cutIn?"saturate(.55) brightness(.82)":flash?`brightness(${1+flash})`:"";
     renderer.render(scene,camera);
   }
   return {frame,react};

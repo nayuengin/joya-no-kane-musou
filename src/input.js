@@ -1,4 +1,7 @@
-const keyboard = { KeyJ:"attack", Space:"jump", ShiftLeft:"dash", ShiftRight:"dash", KeyE:"skill", KeyQ:"ult" };
+import { arts } from "./battle.js";
+
+const keyboard = { KeyJ:"attack", KeyK:"shot", Space:"jump", ShiftLeft:"dash", ShiftRight:"dash",
+  KeyE:"skill", KeyQ:"ult", KeyR:"beam", KeyF:"heal" };
 const stick = document.querySelector("#stick");
 const buttons = [...document.querySelectorAll("[data-act]")];
 const held = new Map(), queue=new Map();
@@ -15,7 +18,12 @@ export function clear() {
 
 function press(id,act) {
   held.set(id,act);
-  if (act) queue.set(act,performance.now()+260);
+  if (act && act!=="shot") queue.set(act,performance.now()+260);
+}
+
+function releaseButton(id,cancelled=false) {
+  if (held.get(id)==="shot" && !cancelled) queue.set("shot",performance.now()+350);
+  held.delete(id);
 }
 
 export function controls(b) {
@@ -27,14 +35,17 @@ export function controls(b) {
   const input={
     x:right*cos(yaw)+back*sin(yaw),z:back*cos(yaw)-right*sin(yaw),
     attack:actions.has("attack")||ready("attack"),
-    skill:ready("skill"),jump:ready("jump"),dash:ready("dash"),ult:ready("ult")
+    aim:yaw+Math.PI, aiming:actions.has("shot"), shot:ready("shot"),
+    skill:ready("skill"),jump:ready("jump"),dash:ready("dash"),
+    ult:ready("ult"),beam:ready("beam"),heal:ready("heal")
   };
   if (!b.freeze) {
-    if (!b.sprint && !b.move) {queue.delete("attack");queue.delete("jump");}
-    if (!b.dashWait && b.move?.name!=="ult") queue.delete("dash");
-    if (!b.sprint && (!b.move || b.move.reach<5)) {
+    if (!b.sprint && !b.move) {queue.delete("attack");queue.delete("shot");}
+    if (!b.sprint && !b.move?.cost) queue.delete("jump");
+    if (!b.dashWait && !b.move?.cost) queue.delete("dash");
+    if (!b.sprint && !b.move?.cost && b.move?.name!=="skill") {
       if (!b.cooldown) queue.delete("skill");
-      if (b.energy===100) queue.delete("ult");
+      for (const name in arts) if (b.energy>=arts[name].cost) queue.delete(name);
     }
   }
   return input;
@@ -52,13 +63,14 @@ export function bindInput(active,toggle) {
       if (!e.repeat) press(e.code,keyboard[e.code]);
     }
   });
-  window.addEventListener("keyup",e=>held.delete(e.code));
+  window.addEventListener("keyup",e=>releaseButton(e.code));
   for(const btn of buttons) {
     btn.onpointerdown=e=>{
       if (!active()) return;
       btn.setPointerCapture(e.pointerId);
       btn.classList.add("pressed");
       press(e.pointerId,btn.dataset.act);
+      if (btn.dataset.act==="shot") drag={id:e.pointerId,x:e.clientX,y:e.clientY};
     };
     btn.onlostpointercapture=()=>btn.classList.remove("pressed");
     btn.onclick=e=>{if(!e.detail && active()) queue.set(btn.dataset.act,performance.now()+260);};
@@ -69,13 +81,14 @@ export function bindInput(active,toggle) {
     arena.setPointerCapture(e.pointerId);
     if (!drag) drag={id:e.pointerId,x:e.clientX,y:e.clientY};
     if (e.pointerType==="mouse" && e.button===0) press(e.pointerId,"attack");
+    if (e.pointerType==="mouse" && e.button===2) press(e.pointerId,"shot");
   };
-  arena.onpointermove=e=>{
+  window.addEventListener("pointermove",e=>{
     if (drag?.id!==e.pointerId) return;
     camera.yaw-=(e.clientX-drag.x)*.006;
     camera.pitch=Math.max(.1,Math.min(.91,camera.pitch+(e.clientY-drag.y)*.004));
     drag.x=e.clientX;drag.y=e.clientY;
-  };
+  });
   stick.onpointerdown=e=>{
     if (thumb!=null || !active()) return;
     thumb=e.pointerId;
@@ -91,7 +104,7 @@ export function bindInput(active,toggle) {
     stick.firstElementChild.style.transform=`translate(${sx*r*.74}px,${sz*r*.74}px)`;
   };
   function release(e) {
-    held.delete(e.pointerId);
+    releaseButton(e.pointerId,e.type==="pointercancel");
     if(e.pointerId===thumb) { sx=sz=0; thumb=null; stick.firstElementChild.style.transform=""; }
     if(e.pointerId===drag?.id) drag=null;
   }

@@ -35,10 +35,10 @@ function courtyard(c,s) {
   }
   function mark(width) {
     c.lineWidth=width+3;
-    c.strokeStyle="#243c68bb";
+    c.strokeStyle="#243c6875";
     c.stroke();
     c.lineWidth=width;
-    c.strokeStyle="#ffdc8bc4";
+    c.strokeStyle="#ffdc8b85";
     c.stroke();
   }
   for (const radius of [205,219,474,478,801,809,849,952]) {

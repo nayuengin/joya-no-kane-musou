@@ -1,4 +1,4 @@
-import { playerName, summarize, verify } from "./src/rules.js";
+import { GOAL, playerName, summarize, verify } from "./src/rules.js";
 
 function reply(data, status = 200) {
   return Response.json(data, { status, headers: {
@@ -11,11 +11,11 @@ const error = status => reply({}, status);
 const columns = "id,name,score,count,best,ms";
 async function ranking(db, id) {
   const [leaders, personal] = await db.batch([
-    db.prepare(`SELECT ${columns} FROM battles WHERE name IS NOT NULL ORDER BY score DESC,id LIMIT ?`).bind(10),
+    db.prepare(`SELECT ${columns} FROM trials WHERE name IS NOT NULL ORDER BY ms,id LIMIT ?`).bind(10),
     db.prepare(`SELECT ${columns}, 1 + (
-      SELECT count(*) FROM battles r WHERE r.name IS NOT NULL AND
-      (r.score > me.score OR (r.score = me.score AND r.id < me.id))
-    ) AS rank FROM battles me WHERE id=? AND name IS NOT NULL`).bind(id),
+      SELECT count(*) FROM trials r WHERE r.name IS NOT NULL AND
+      (r.ms < me.ms OR (r.ms = me.ms AND r.id < me.id))
+    ) AS rank FROM trials me WHERE id=? AND name IS NOT NULL`).bind(id),
   ]);
   return reply({
     top: leaders.results.map((entry, i) => ({ ...entry, rank: i + 1 })),
@@ -55,8 +55,8 @@ async function handle(request, { DB, LIMIT }) {
   if (path === "/api/start") {
     const token = crypto.randomUUID();
     await DB.batch([
-      DB.prepare("DELETE FROM battles WHERE name IS NULL AND started < ?").bind(oldest),
-      DB.prepare("INSERT INTO battles (ticket, started) VALUES (?, ?)").bind(token, now),
+      DB.prepare("DELETE FROM trials WHERE name IS NULL AND started < ?").bind(oldest),
+      DB.prepare("INSERT INTO trials (ticket, started) VALUES (?, ?)").bind(token, now),
     ]);
     return reply({ token });
   }
@@ -64,11 +64,11 @@ async function handle(request, { DB, LIMIT }) {
   const { token, kills, ms } = data;
   const name = playerName(data.name);
   if (!name || typeof token !== "string" || !/^[a-f0-9-]{36}$/.test(token)) return error(400);
-  if (!verify(data)) return error(422);
+  if (!verify(data) || kills.length !== GOAL || kills.at(-1) !== ms) return error(422);
   const { score, best } = summarize(kills);
   const values = [name, score, kills.length, best, ms];
   // Repeating a submission after a dropped connection may only return the same record.
-  const result = await DB.prepare(`UPDATE battles SET (name,score,count,best,ms)=(?,?,?,?,?)
+  const result = await DB.prepare(`UPDATE trials SET (name,score,count,best,ms)=(?,?,?,?,?)
     WHERE ticket=? AND started BETWEEN ? AND ?
     AND (name IS NULL OR (name,score,count,best,ms)=(?,?,?,?,?)) RETURNING id`)
     .bind(...values, token, oldest, now - ms + 1000, ...values).first();
