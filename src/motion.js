@@ -1,4 +1,5 @@
 import * as T from "three";
+import { BIND, HANG, PALM } from "./rig.js";
 import { SIDES, abs, clamp, cos, ease, max, min, mix, sin, sqrt, PI, TAU } from "./sculpt.js";
 
 // A plan is a flat list of targets: where the pelvis, wrists, blades and soles go. Joint angles follow by IK.
@@ -25,13 +26,13 @@ const GUARD = {
   kitsune: plan({ hips: [0, -.05, -.01], turn: [.02, -.42, 0], bend: [.09, .1, 0], look: [.02, 0, 0], R: [-.1, -.72, .3], r: [-.42, -.4, .3], L: [.06, -.7, .42], l: [.35, -.1, 0], curl: .35,
     F: [.13, 0, -.23, .62, 0], G: [.11, 0, .19, .12, 0] }),
   // Broad base, club on the shoulder.
-  oni: plan({ hips: [0, -.07, 0], turn: [.02, -.22, 0], bend: [.08, .1, 0], look: [.05, 0, 0], R: [.04, -.42, .5], r: [-3.05, .92, 0], L: [-.38, -.78, .24], l: [.5, -.05, 0], curl: .8,
+  oni: plan({ hips: [0, -.07, 0], turn: [.02, -.22, 0], bend: [.08, .1, 0], look: [.05, 0, 0], R: [.04, -.42, .5], r: [-3.05, .92, 0], L: [-.38, -.78, .24], l: [.5, -.05, 0], curl: .8, slip: -.06,
     F: [.27, 0, -.17, .55, 0], G: [.27, 0, .16, .35, 0] }),
   // Low and light, both blades down.
   tengu: plan({ hips: [0, -.085, .01], turn: [.1, -.3, 0], bend: [.17, .1, 0], look: [.0, 0, 0], R: [-.34, -.66, .3], r: [-.5, -.5, .3], L: [-.3, -.6, .42], l: [-.42, -.42, .3], curl: 1,
     F: [.13, 0, -.21, .5, 0], G: [.11, 0, .2, .15, 0] }),
   // Upright, staff planted beside her.
-  miko: plan({ hips: [0, -.012, 0], turn: [0, -.06, 0], bend: [.02, 0, 0], look: [.02, 0, 0], R: [-.3, -.6, .5], r: [0, 1.53, 0], L: [.3, -.55, .5], l: [.9, 0, 0], curl: .25,
+  miko: plan({ hips: [0, -.012, 0], turn: [0, -.06, 0], bend: [.02, 0, 0], look: [.02, 0, 0], R: [-.3, -.6, .5], r: [0, 1.53, 0], L: [.3, -.55, .5], l: [.9, 0, 0], curl: .25, slip: -.17,
     F: [.075, 0, -.03, .16, 0], G: [.075, 0, .03, .12, 0] }),
 };
 
@@ -195,6 +196,8 @@ const twin = (p, apart) => {
   // Blows that fall straight ahead keep a shoulder's width between the fists.
   if (apart) p[AT.R] = min(p[AT.R], -.1);
   for (let n = 0; n < 3; n++) { p[AT.L + n] = p[AT.R + n] + [-.1, -.2, -.12][n]; p[AT.l + n] = p[AT.r + n] - [.32, .26, 0][n]; }
+  // Reaching far across and down, a straight arm would sink into the ribs.
+  if (p[AT.L] > .4) p[AT.L + 1] = max(p[AT.L + 1], -.7);
   return p;
 };
 const keys = {};
@@ -204,7 +207,8 @@ for (const id in GUARD) {
     const p = plan({ look: [0, 0, 0], hold: 0, ...k }, GUARD[id]);
     if (id === "oni") {
       // The club needs both hands and a wider base.
-      if (!["cast", "heavy"].includes(name)) p[AT.hold] = 1;
+      // Drawn back past the right shoulder the grip is out of the left hand's reach: it joins on the way down.
+      if (!["cast", "heavy"].includes(name)) p[AT.hold] = name === "right" && k === CUTS[name][0] ? .4 : 1;
       if (name === "right" && k === CUTS[name][2]) p[AT.R + 2] = .7;
       p[AT.F] += .07; p[AT.G] += .07; p[AT.hips + 1] -= .02;
       // The club stays on the shoulder while the free hand throws.
@@ -287,14 +291,14 @@ for (const id in GUARD) {
 const WIN = {
   kitsune: up => ({ hips: [0, -.015, 0], turn: [0, -.28, 0], bend: [-.05, .1 + .2 * up, 0], look: [-.06, .1, .04], R: [-.42, -.66 + .95 * up, .3 + .2 * up], r: [-.95 + .5 * up, -.5 + 1.75 * up, 0], L: [-.02, -.74, .3], l: [.5, 0, 0], curl: .8, F: [.12, 0, -.08, .55, 0], G: [.1, 0, .1, .15, 0] }),
   oni: up => ({ hips: [0, -.03, 0], turn: [0, 0, 0], bend: [.02 - .16 * up, 0, 0], look: [.03 - .3 * up, 0, 0], R: [.36, -.47, .62], r: [0, -1.55, 0], hold: 1, curl: 1, F: [.3, 0, -.02, .5, 0], G: [.3, 0, .02, .5, 0] }),
-  tengu: up => ({ hips: [0, -.02, 0], turn: [0, -.12, 0], bend: [-.04 - .08 * up, 0, 0], look: [-.05, .06, 0], R: [.28 - .8 * up, -.52 + .72 * up, .52 - .1 * up], r: [.95 - 1.7 * up, .2 + .5 * up, 0], L: [.28 - .8 * up, -.48 + .68 * up, .6 - .18 * up], l: [.95 - 1.7 * up, .2 + .5 * up, 0], curl: 1, F: [.12, 0, -.07, .4, 0], G: [.1, 0, .08, .2, 0] }),
+  tengu: up => ({ hips: [0, -.02, 0], turn: [0, -.12, 0], bend: [-.04 - .08 * up, 0, 0], look: [-.05, .06, 0], R: [-.34 - .18 * up, -.66 + .86 * up, .3 + .12 * up], r: [-.9 + .15 * up, -.4 + 1.1 * up, 0], L: [-.34 - .18 * up, -.66 + .86 * up, .3 + .12 * up], l: [-.9 + .15 * up, -.4 + 1.1 * up, 0], curl: 1, F: [.12, 0, -.07, .4, 0], G: [.1, 0, .08, .2, 0] }),
   miko: up => ({ hips: [0, -.01, 0], turn: [0, -.05, 0], bend: [-.02, .05, .02], look: [-.02, .08, .1], R: [-.3, -.6 + .16 * up, .5], r: [0, 1.54, 0], L: [-.42, -.12 + .32 * up, .5], l: [1.2, .35, 0], curl: .05, F: [.07, 0, -.03, .16, 0], G: [.07, 0, .03, .1, 0] }),
 };
 
 // Metres of weapon in front of and behind the main hand.
-export const LENGTH = { kitsune: [.95, .26], oni: [1.21, .37], tengu: [.7, .2], miko: [.83, .93] };
+export const LENGTH = { kitsune: [.966, .16], oni: [1.2725, .308], tengu: [.655, .194], miko: [1.0345, .764] };
 // How far behind the main hand the second one holds the shaft.
-const APART = { kitsune: .16, oni: .28, miko: .24 };
+const APART = { kitsune: .09, oni: .17, miko: .24 };
 // Clearance of the shaft from the bare body: the club is thick, the staff has robe and hair to pass.
 const CLEAR = { kitsune: [.012, .02], oni: [.07, .035], tengu: [.012, .02], miko: [.05, .1] };
 const elevation = [0, 0];
@@ -380,6 +384,7 @@ function steer(a, hand, aim, front, rear, [thick, behind], held, apart) {
       hand.addScaledVector(sample, held * max(0, 1 - .94 * (a.upper + a.fore) / sample.length()));
     }
     push.set(0, 0, 0);
+    outside(a, hand, .04 * a.build.arm, push);
     for (let s = .25; s < front; s += .15) outside(a, sample.copy(hand).addScaledVector(aim, s), s > .3 ? thick : .012, push);
     outside(a, sample.copy(hand).addScaledVector(aim, -rear), behind, push);
     for (const s of held ? [apart, rear * .5] : [rear * .75, rear * .5, rear * .25]) outside(a, sample.copy(hand).addScaledVector(aim, -s), behind + .05 * held * a.build.arm, push);
@@ -557,10 +562,10 @@ export function pose(rig, b, dt, finale = 0) {
 
   // Arms. The weapon hand is solved first so the free hand can close on the same grip.
   // A half-closed grip would drag the free hand past the face, so it commits late.
-  const hold = rig.hold = ease(g("hold"), .4, .9);
+  const hold = rig.hold = ease(g("hold"), .6, .9);
   let slide = 0;
   for (const k of [0, 1]) {
-    const limb = limbs[k], { i, clav, arm, hand, roll, wrist, curl, grip, plate } = limb, n = k ? "L" : "R", armed = !k || sword2, scale = a.hand / .178;
+    const limb = limbs[k], { i, clav, arm, hand, cap, roll, wrist, curl, grip, tip, thumb, plate } = limb, n = k ? "L" : "R", armed = !k || sword2, scale = a.hand / .178;
     // Aim from the resting shoulder, so shrugging does not drag the hand along.
     a1.set(i * a.shoulder[0], a.shoulder[1] - a.chest, a.shoulder[2] + .012);
     target.set(-i * g(n), g(n, 1), g(n, 2)).multiplyScalar(arms).add(a1).applyQuaternion(chestQ).add(chestP);
@@ -570,7 +575,8 @@ export function pose(rig, b, dt, finale = 0) {
       let lift = g(m, 1);
       lift = max(lift, -Math.asin(clamp((high - .1) / front)));
       // The long staff slides up through the grip; shorter hilts tip forward instead.
-      if (heroId === "miko") slide = slip + max(0, rear * sin(lift) - high - .05) / max(.3, sin(lift));
+      if (!k) slide = slip;
+      if (heroId === "miko") slide += max(0, rear * sin(lift) - high - .05) / max(.3, sin(lift));
       else if (lift > 0 && lift < PI / 2) lift = min(lift, max(.6, Math.asin(clamp((high + .06) / rear))));
       elevation[k] = lift;
       weapon(i, g(m), lift, g(m, 2), swordQ);
@@ -580,7 +586,7 @@ export function pose(rig, b, dt, finale = 0) {
       steer(a, target, aimP, front, rear, CLEAR[heroId], sword2 ? 0 : hold, APART[heroId]);
       target.applyQuaternion(chestQ).add(chestP);
     }
-    gripP.set(-i * .026 * scale, -.083 * scale, .004);
+    gripP.set(-i * PALM[0] * scale, -PALM[1] * scale, .004);
     const joined = k && hold && !sword2;
     if (joined) {
       // Lower hand on the same shaft, palm around it.
@@ -611,6 +617,7 @@ export function pose(rig, b, dt, finale = 0) {
       joint.copy(a2).applyQuaternion(chestQ).add(chestP);
       reach(chestQ, joint, target, pole, arm, hand, a.upper, a.fore, 0, 0, -1, upperQ, foreQ);
       arm.quaternion.copy(tmpR.copy(clavQ).invert().multiply(upperQ));
+      cap.quaternion.setFromAxisAngle(Z, i * BIND).slerp(arm.quaternion, .5);
       if (plate) {
         // The plate always lies along the arm: on top of a level one, and slipping over its back to the outside as it rises, never into the neck.
         ay.set(0, 1, 0).applyQuaternion(arm.quaternion);
@@ -630,7 +637,7 @@ export function pose(rig, b, dt, finale = 0) {
         rollQ.setFromAxisAngle(Y, twist);
         wristQ.copy(rollQ).invert().multiply(tmpQ);
         if (wristQ.w < 0) wristQ.set(-wristQ.x, -wristQ.y, -wristQ.z, -wristQ.w);
-        const angle = 2 * Math.acos(min(1, wristQ.w)), limit = .8;
+        const angle = 2 * Math.acos(min(1, wristQ.w)), limit = joined ? .95 : .8;
         if (angle > limit) wristQ.slerp(tmpR.identity(), 1 - limit / angle);
         wrist.quaternion.copy(rollQ).multiply(wristQ);
         if (armed) {
@@ -646,10 +653,9 @@ export function pose(rig, b, dt, finale = 0) {
       if (pass) target.addScaledVector(a1.subVectors(shaftP, palmP), .6 * hold);
     }
     if (!k) (rig.gripAt ??= v()).copy(palmP);
-    if (k && !sword2) {
-      const close = max(g("curl"), hold);
-      curl.rotation.z = -i * close * 1.35; grip.rotation.z = -i * close * 1.55;
-    }
+    const close = armed ? 1 : max(g("curl"), hold);
+    curl.rotation.z = -i * close * 1.4; grip.rotation.z = -i * close * 1.45; tip.rotation.z = -i * close * 1.05;
+    thumb.rotation.set(close * .6, -i * close * .8, -i * close * .8);
     limb.forearm ??= q();
     limb.forearm.copy(foreQ);
   }
@@ -692,8 +698,8 @@ function drift(rig, s) {
 
   if (heroId === "kitsune") {
     // The ponytail points back at rest, so gravity only bends it.
-    hair.rotation.set(clamp(-.12 - .22 * (1 - wind) + .3 * lift + wave(0, 4, .05) + .12 * s.brake, -.5, .5), -.35 * s.swing + wave(1, 3.1, .06), .1 * s.hurt);
-    strands[1].rotation.set(clamp(-.2 + .32 * wind + .4 * lift + wave(.9, 5, .08), -.5, .7), -.3 * s.swing + wave(1.7, 3.4, .1), 0);
+    hair.rotation.set(clamp(.26 * wind + .3 * lift + wave(0, 4, .04) + .12 * s.brake, -.25, .6), -.35 * s.swing + wave(1, 3.1, .05), .1 * s.hurt);
+    strands[1].rotation.set(clamp(.4 * wind + .4 * lift + wave(.9, 5, .06), -.3, .8), -.3 * s.swing + wave(1.7, 3.4, .08), 0);
   } else if (strands.length > 1) {
     // Long hair hangs down the back: keep it vertical against the lean of the head, lifted by speed.
     pull(headQ, 0, -1, -.75 * wind + .5 * s.brake);
@@ -702,18 +708,21 @@ function drift(rig, s) {
     strands.forEach((h, n) => h.rotation.set(lean / strands.length * (n ? 1.05 : .9) + wave(n * .8, 4.4, .02 + .06 * wind), wave(n, 3, .02) - .1 * s.swing, (-.16 * s.swing + wave(n * .9, 3.3, .02 + .05 * wind)) / (n + 1)));
   } else hair.rotation.set(0, 0, 0);
 
-  const [parentQ, low, spread] = heroId === "kitsune" ? [chestQ, .62, .34] : heroId === "miko" ? [headQ, .3, .05] : [hipsQ, .42, .16];
+  const parentQ = heroId === "kitsune" ? chestQ : heroId === "miko" ? headQ : hipsQ, [fall, spread] = HANG[heroId], ahead = heroId === "oni" || heroId === "tengu";
+  const blown = max(0, wind - .12 * s.rest);
   limbs.forEach(({ i, tails, sleeve, forearm }, k) => {
-    pull(parentQ, 0, -1, -low - 2.4 * wind + .8 * s.brake);
+    // Sash and rope ends in front may swing out but never back into the legs; ribbons behind never into the back.
+    pull(parentQ, 0, -1, 1 / Math.tan(fall) - (ahead ? 0 : 2.4 * blown) + .8 * s.brake);
     down.y += lift * 1.4;
-    const pitch = clamp(Math.atan2(down.y, -down.z), -1.45, .9), yaw = -Math.asin(clamp(down.x / down.length(), -.8, .8));
+    const drop = Math.atan2(down.y, -down.z), knee = ahead ? min(0, limbs[k].leg.rotation.x) * .55 : 0;
+    const pitch = ahead ? clamp(drop, -2.3, fall) + knee : clamp(drop, fall, .9), yaw = -Math.asin(clamp(down.x / down.length(), -.8, .8));
     tails.forEach((joint, n) => {
       const amp = (.03 + .1 * wind) * (n ? 1 : .5);
-      joint.rotation.set((n ? (heroId === "miko" ? -.05 : -.045) * (1 - wind) : pitch) + wave(n * .95 - i * .6, 5.6, amp), (n ? 0 : i * spread + yaw) + wave(n * .8 + i, 4.1, amp * .7) - (.12 * s.swing + .3 * s.spin) / (n + 1), wave(n * .7 + i, 3.7, amp * .6));
+      joint.rotation.set((n ? 0 : pitch) + wave(n * .95 - i * .6, 5.6, amp), (n ? 0 : i * spread + yaw) + wave(n * .8 + i, 4.1, amp * .7) - (.12 * s.swing + .3 * s.spin) / (n + 1), wave(n * .7 + i, 3.7, amp * .6));
     });
     // The sleeve bag swings about the forearm toward the ground, then along it: past the hand of a hanging arm, toward the elbow of a raised one.
     pull(forearm, 0, -1, 0);
-    sleeve.rotation.set(clamp(Math.atan2(down.y, Math.hypot(down.x, down.z)), -1.35, .75) + .3 * wind + wave(k + 1, 3.3, .02), Math.atan2(-down.x, max(.3 - down.z, .45)) + wave(k, 4, .03 + .06 * wind), 0, "YXZ");
+    sleeve.rotation.set(clamp(Math.atan2(down.y, Math.hypot(down.x, down.z)), -1.35, .75) + .3 * wind + wave(k + 1, 3.3, .02), Math.atan2(-down.x, max(-down.z, .06) + .4 * (1 - ease(Math.hypot(down.x, down.z), .3, .9))) + wave(k, 4, .03 + .06 * wind), 0, "YXZ");
   });
 
   if (wings) {
@@ -721,9 +730,9 @@ function drift(rig, s) {
     const beat = wave(0, 2.2, .03) + wave(0, 15, .34) * s.air + .1 * s.swing + .12 * s.running * sin(s.stride * 2);
     wings.forEach((w, n) => {
       const i = SIDES[n];
-      w.rotation.set(.1 - .4 * s.dash + .12 * s.running, i * mix(.68, .28, open), i * (mix(.12, .34, open) + beat));
-      w.joints[0].rotation.set(0, i * mix(.3, .05, open), i * (mix(-1.02, -.05, open) + beat * .5));
-      w.joints[1].rotation.set(0, i * mix(.12, 0, open), i * (mix(-.62, .05, open) + beat * .4));
+      w.rotation.set(-.3 * s.dash + .1 * s.running, -i * .12 * open, i * (.12 * open + beat));
+      w.joints[0].rotation.set(0, 0, i * (.72 * open + beat * .5));
+      w.joints[1].rotation.set(0, 0, i * (.3 * open + beat * .4));
     });
   }
   if (charms) {

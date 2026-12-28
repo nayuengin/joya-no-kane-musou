@@ -4,6 +4,7 @@ import { Quaternion, Vector3 } from "three";
 import { ANATOMY } from "../src/anatomy.js";
 import { heroRig, prepareHero } from "../src/avatars/index.js";
 import { LENGTH, pose } from "../src/motion.js";
+import { PALM } from "../src/rig.js";
 import { HERO_IDS, HEROES } from "../src/heroes.js";
 import { Battle } from "../src/battle.js";
 
@@ -44,7 +45,7 @@ test("the blade crosses the front bell during hit stop on kitsune cuts", () => {
     }
     assert.ok(b.freeze > 0, name);
     const e = b.enemies[0];
-    const tip = rig.blade.localToWorld(new Vector3(0, .064, .9));
+    const tip = rig.blade.localToWorld(new Vector3(0, .033, LENGTH.kitsune[0]));
     assert.ok(Math.hypot(tip.x - e.x, tip.z - e.z) < .55 && tip.y > .35 && tip.y < 1.55,
       `${name} tip ${tip.toArray()} bell ${e.x},${e.z}`);
   }
@@ -165,7 +166,7 @@ test("knees, elbows, forearms, soles and weapons stay plausible through every te
         if (rig.hold > .97 && !rig.sword2) {
           // The palm of the second hand rides on the shaft; one 120 Hz frame may slip while the elbow folds past its limit.
           const size = rig.anatomy.hand / .178;
-          rig.blade.worldToLocal(rig.limbs[1].wrist.localToWorld(point.set(-.026 * size, -.083 * size, .004)));
+          rig.blade.worldToLocal(rig.limbs[1].wrist.localToWorld(point.set(-PALM[0] * size, -PALM[1] * size, .004)));
           loose = Math.hypot(point.x, point.y) > .05 ? loose + 1 : 0;
           assert.ok(loose < 3, `${id} ${name} second hand off the shaft (${Math.hypot(point.x, point.y).toFixed(2)}) at frame ${i}`);
         }
@@ -214,4 +215,15 @@ test("after the worker fails, waiting and later figures are released and built i
     await prepareHero("oni");
     assert.ok(heroRig("oni").bones.length > 40);
   } finally { delete globalThis.Worker; }
+});
+
+test("weapons and slips are a mesh of their own that follows only their own bones", () => {
+  for (const id of HERO_IDS) {
+    const rig = heroRig(id), [body, gear, ...rest] = rig.root.children.filter(o => o.isSkinnedMesh);
+    assert.ok(body && gear && !rest.length, id);
+    assert.notEqual(body.material, gear.material);
+    const own = /^(blade|charm\d|hips$)/, { skinIndex, skinWeight } = gear.geometry.attributes, used = new Set();
+    for (let i = 0; i < skinIndex.array.length; i++) if (skinWeight.array[i]) used.add(rig.bones[skinIndex.array[i]].name);
+    assert.ok([...used].every(name => own.test(name)), `${id} ${[...used]}`);
+  }
 });

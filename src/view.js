@@ -29,8 +29,8 @@ function shareBellGeometry(base) {
 
 const { sin, cos } = Math;
 
-// Standing height and turning radius with the weapon, in metres.
-const PORTRAIT = { kitsune: [1.72, 1.07], oni: [2.16, .7], tengu: [1.77, 1.05], miko: [1.84, .62] };
+// Standing height and turning radius with gear, in metres.
+const PORTRAIT = { kitsune: [1.75, 1.08], oni: [2.28, .64], tengu: [1.99, .99], miko: [2.04, .69] };
 
 let sharedView = null;
 let sharedViewCanvas = null;
@@ -693,19 +693,18 @@ export function warmView(canvas, shouldPause, initialHero = DEFAULT_HERO) {
   return warmPromise;
 }
 
-export function ensureViewReady(canvas, selectedHero = DEFAULT_HERO) {
-  if (isViewReady(canvas)) {
-    sharedView.setHero(selectedHero);
-    return Promise.resolve(sharedView);
+export async function ensureViewReady(canvas, selectedHero = DEFAULT_HERO) {
+  // A hero picked a moment ago may still be in the worker; building it here would freeze the page.
+  const built = prepareHero(selectedHero);
+  if (!isViewReady(canvas)) {
+    if (warmError && sharedViewCanvas === canvas) {
+      const err = warmError;
+      warmError = null;
+      throw err;
+    }
+    warmUrgent = true;
+    await warmView(canvas, undefined, selectedHero);
   }
-  if (warmError && sharedViewCanvas === canvas) {
-    const err = warmError;
-    warmError = null;
-    return Promise.reject(err);
-  }
-  warmUrgent = true;
-  return warmView(canvas, undefined, selectedHero).then(v => {
-    v.setHero(selectedHero);
-    return v;
-  });
+  await built;
+  return sharedView;
 }

@@ -1,269 +1,276 @@
-import * as T from "three";
-import {
-  CLOTH, GOLD, HAIR, IRON, LACQUER, SIDES, SILK, SKIN, TAU, PI, abs, bump, chain, cos, crease, curve, dye, ease, max, min, mix, move, sin, steps, tint,
-} from "../sculpt.js";
-import { armTube, band, ear, face, fist, foot, head, legTube, on, instep, openHand, scalp, sole, strand, thong, toes, trunk, trunkSkin } from "../body.js";
-import { bloomers, lames, ribbon } from "../costume.js";
-import { px } from "../atlas.js";
-import { eye, fill, line, mirrored } from "../facepaint.js";
+// Kongo: red ogre guardian. Rows are read from docs/avatar-design/tpose-turnaround-oni-v6.png.
+import { Vector3 } from "three";
+import { CLOTH, HAIR, METAL, PI, SKIN, abs, bone, clamp, cos, curve, ease, max, min, mix, power, sin } from "../form.js";
+import { both, calm, hand, hoop, loft, rimmed, visage } from "../parts.js";
 
-const HIDE = 0xc8432f, DARK = 0x8e2024, MANE = 0x24232c, SHEEN = 0x474654, GOLDEN = 0xd9a23c, STEEL = 0x2c2d36, RED = 0xb01f2c, WINE = 0x7d1f30, ROPE = 0xe2d3b0, STRAW = 0xc9a566, CLAW = 0x3a2320;
-const HIDESKIN = [.05, 0, 0, 1], SCALE = [.3, .12, 0, 0];
+const RED = 0xdb5b4d, DARK = 0x46454d, GOLD = 0xe9b44c, CORD = 0xa3233a, CLOTHRED = 0xb03442, ROPE = 0xf0dcc2, INK = 0x2b2a2f;
+const skinned = { fill: RED }, GILT = { solid: GOLD, gilt: 1 }, LOCK = { mirror: true, loose: true, inset: .009, sharp: 9, only: ["dark"], skip: ["pale", "flesh", "red", "cord"], melt: .015, strand: [0x26262d, 0x35353f, 0x474854] }, HIDE = { only: ["dark", "black"], fill: DARK }, TWIST = n => ({ solid: 0xb32c3e, twist: n }), BRAID = { solid: 0xa42a38, shade: 1, gloss: .15 }, PLAIT = n => ({ solid: 0xae2036, braid: n, shade: .7 });
 
-// Trouser radii by distance below the hip; the knee plate is laid on the same surface.
-const FIT = [[-.05, .09, .14, .15], [.06, .112, .148, .16], [.24, .15, .16, .16], [.36, .166, .156, .158], [.45, .148, .138, .14], [.52, .1, .11, .108], [.55, .088, .094, .1]];
-const knee = curve([[0, .16], [.18, .6], [.45, 1], [.8, .92], [1, .66]]);
-
-// Muscle map of the bare torso: how far each angle and height is pushed out, and how deep the groove beside it is.
-function relief(g, y) {
-  const f = abs(g), b = PI - f;
-  // Breast muscle: a broad fan from the breastbone to the armpit, fullest low and outside, rolling under without an edge.
-  const pec = ease(f, .03, .3) * (1 - ease(f, .72, 1.22)) * ease(y, 1.4 + .04 * ease(f, .3, 1), 1.475 + .03 * ease(f, .3, 1)) * (1 - ease(y, 1.5, 1.625));
-  // Belly: three soft pairs that narrow toward the hips and fade out below the navel.
-  const half = mix(.3, .46, ease(y, 1.12, 1.38)), belly = (1 - ease(f, half * .62, half * 1.12)) * ease(y, 1.14, 1.24) * (1 - ease(y, 1.385, 1.415));
-  const bend = y + .016 * (f / half) ** 2, pad = .5 - .5 * cos((bend - 1.178) / .076 * TAU);
-  const gap = (1 - pad) ** 4 * ease(f, .02, .1);
-  const under = bump(y, 1.418 + .06 * ease(f, .35, 1.05), .013) * ease(f, .04, .2) * (1 - ease(f, .85, 1.15));
-  const mid = bump(f, 0, .03) * ease(y, 1.15, 1.26) * (1 - ease(y, 1.55, 1.61));
-  const flank = bump(f, half * 1.12, .045) * ease(y, 1.15, 1.26) * (1 - ease(y, 1.36, 1.41));
-  const ribs = crease((f - .5) * 7 + (y - 1.2) * 52, 6) * bump(f, .84, .2) * bump(y, 1.32, .075);
-  const spine = bump(b, 0, .05) * ease(y, 1.15, 1.2) * (1 - ease(y, 1.6, 1.68));
-  const blade = bump(b, .62 - (y - 1.4) * .9, .05) * ease(y, 1.36, 1.42) * (1 - ease(y, 1.56, 1.62));
-  const wing = bump(b, .28 + (y - 1.2) * 1.5, .05) * ease(y, 1.18, 1.24) * (1 - ease(y, 1.4, 1.46));
-  const lat = ease(b, .1, .4) * (1 - ease(b, 1.0, 1.5)) * bump(y, 1.42, .14);
-  const groove = max(under * .9, mid * .75, flank * .5, belly * gap * .5, ribs * .45, spine, blade * .75, wing * .6);
-  return [.03 * pec + .004 * belly * (.35 + .65 * pad) + .014 * lat - .007 * groove, groove];
-}
-
-export const parts = [
-  // Head: heavy brow and jaw, ringed horns, tusks.
-  (s, rig) => {
-    const a = rig.anatomy, H = a.head, chin = a.stature - H, shape = head(a, { wide: 1.07, jaw: .075, nose: 2, broad: .22, brow: .06, lips: 1.5 });
-    face(s, rig, shape, HIDE, { trait: HIDESKIN });
-    for (const i of SIDES) { const p = shape(i * .2, .305, 0); s.ball(p.x, p.y, p.z - .005, .0125, .01, .015, { color: HIDE, trait: HIDESKIN, skin: "head", ink: 0 }); }
-    for (const k of [0, 1]) ear(s, rig, shape, k, HIDE, { size: 1.4, point: .046, splay: .8 });
-    for (const i of SIDES) {
-      const b = shape(i * .52, .845, -.004);
-      const horn = [b, [b.x + i * .018, b.y + .052, b.z + .022], [b.x + i * .03, b.y + .115, b.z + .02], [b.x + i * .022, b.y + .175, b.z], [b.x + i * .004, b.y + .222, b.z - .022]];
-      s.tube(horn, t => .0205 * (1 - t) ** .72 * (1 + .09 * cos(t * 62)) + .0008, { sides: 10, rings: 22, color: (u, t) => tint(0xb87f28, 0xf6d582, ease(t, 0, .8), mix(.7, 1, .5 + .5 * cos(t * 62))), trait: [.7, .35, 0, 0], skin: "head" });
-      s.tube([[b.x * 1.0, b.y - .008, b.z - .004], [b.x + i * .005, b.y + .012, b.z + .006]], .0265, { sides: 10, rings: 2, color: MANE, trait: HAIR, skin: "head" });
-      // Brow ridge and tusk.
-      const brow = [.08, .24, .42, .62].map((g, n) => shape(i * g, [.545, .575, .625, .655][n], .004));
-      s.lock(brow, .013, .0085, { up: [0, .2, 1], color: MANE, skin: "head", root: .8, belly: .3, trait: CLOTH });
-      const m = shape(i * .36, .165, .001);
-      s.tube([[m.x, m.y - .008, m.z - .004], [m.x + i * .003, m.y + .008, m.z + .006], [m.x + i * .004, m.y + .026, m.z + .007]], t => mix(.0074, .0006, t ** 1.2), { sides: 7, rings: 6, color: 0xfff3d8, trait: [.5, 0, 0, 0], skin: "head" });
-    }
-    scalp(s, rig, shape, g => mix(.83, .2, ease(abs(g), .75, 1.7)), MANE, { lift: .017 });
-    for (const i of SIDES) for (const [g, h, dx, dy, dz, w] of [[.2, .85, .01, .05, -.1, .024], [.5, .82, .03, .034, -.115, .026], [.8, .74, .055, .01, -.12, .027], [1.08, .72, .07, -.01, -.115, .028], [1.9, .56, .066, -.07, -.1, .027], [1.8, .36, .05, -.13, -.075, .025]]) {
-      const b = shape(i * g, h, .002);
-      s.lock([b, [b.x + i * dx * .45, b.y + dy * .5 + .02, b.z + dz * .28], [b.x + i * dx * .95, b.y + dy * .85 + .01, b.z + dz * .75], [b.x + i * dx * 1.35, b.y + dy * 1.1, b.z + dz * 1.15]],
-        w * 1.2, .015, { up: [i * sin(g), .6, cos(g) * .3], color: MANE, tip: SHEEN, skin: "head", shade: .5, root: .7, belly: .32, sharp: 1.1 });
-    }
-  },
-  // Mane down to the shoulder blades.
-  (s, rig) => {
-    const a = rig.anatomy, H = a.head, chin = a.stature - H, o = new T.Vector3().setFromMatrixPosition(rig.bind.hair);
-    const sway = strand(["hair", "hair1"], .16, .1);
-    const skin = (u, t, p) => { const d = o.y - p.y; if (d > .03) return sway(d); const w = ease(d, -.1, .03); return ["head", 1 - w, "hair", w]; };
-    s.tress([[0, chin + H * .92, -.02], [0, chin + H * .74, -.09], [0, chin + H * .35, -.15], [0, a.neck - .03, -.215], [0, a.neck - .15, -.25], [0, a.neck - .25, -.25]],
-      t => curve([[0, .03, .05], [.2, .06, .105], [.5, .07, .15], [.75, .055, .14], [.92, .03, .09], [1, .01, .03]])(t), 9, { color: MANE, tip: SHEEN, skin, up: [0, 0, -1], cut: .2, shade: .9 });
-    // Layers of pointed locks from the crown to the tips, each row filling the gaps of the one above.
-    const spine = new T.CatmullRomCurve3([[0, .9, -.03], [0, .72, -.09], [0, .35, -.15], [0, -.05, -.21], [0, -.42, -.25], [0, -.68, -.25]].map(([x, y, z]) => new T.Vector3(x, chin + y * H, z)));
-    const half = curve([[0, .06, .03], [.2, .115, .05], [.5, .15, .058], [.78, .125, .048], [1, .06, .03]]);
-    [[.08, 4], [.2, 5], [.33, 6], [.46, 5], [.59, 6], [.72, 5], [.86, 4], [.97, 3]].forEach(([t, count], r) => {
-      const c = spine.getPoint(t), [w, d] = half(t), along = spine.getTangent(t);
-      for (let n = 0; n < count; n++) {
-        const g = mix(-1.45, 1.45, (n + .5) / count) + .12 * sin(n * 5 + r * 3), out = new T.Vector3(sin(g), .1, -cos(g) * .8).normalize();
-        const b = new T.Vector3(c.x + sin(g) * w, c.y, c.z - cos(g) * d), long = .19 + .04 * sin(n * 3.7 + r * 2), flare = mix(.42, .16, t) + .08 * sin(n * 2.9 + r);
-        const at = (q, lift) => b.clone().addScaledVector(along, long * q).addScaledVector(out, long * lift).toArray();
-        s.lock([at(-.3, -.12), at(.05, .1), at(.55, flare * .62), at(1, flare)], .043, .019, { up: out.toArray(), color: MANE, tip: SHEEN, skin, shade: .35, root: .7, belly: .35, sharp: 1.15 });
-      }
-    });
-  },
-  // Bare torso.
-  (s, rig) => {
-    const a = rig.anatomy, body = trunk(a), skin = trunkSkin(a), y0 = 1.1, y1 = a.skull + .012, at = y => (y - y0) / (y1 - y0);
-    // Extra rows sit exactly in the grooves between the muscles.
-    const rows = [...steps(34), ...[1.178, 1.254, 1.33, 1.406].flatMap(y => [at(y - .012), at(y), at(y + .012)])].sort((p, q) => p - q);
-    s.grid(72, rows, (u, v, p) => {
-      const g = (u - .5) * TAU, y = mix(y0, y1, v);
-      body(g, y, relief(g, y)[0], p);
-      // Trapezius and collar bones.
-      p.y += .012 * bump(abs(p.x), .13, .07) * bump(y, 1.66, .04);
-    }, { trait: HIDESKIN, skin, color: (u, v) => {
-      const g = (u - .5) * TAU, y = mix(y0, y1, v), collar = bump(y, 1.615 + .02 * abs(g), .009) * ease(abs(g), .12, .3) * (1 - ease(abs(g), .9, 1.2));
-      return tint(HIDE, DARK, .22 * ease(1.24 - y, 0, .14), 1 - .95 * max(relief(g, y)[1], collar * .7) - .6 * ease(y, a.neck + .03, a.skull));
-    } });
-    const surface = (g, y) => body(g, y, relief(g, y)[0]);
-    for (const i of SIDES) s.ball(...on(surface, i * .56, 1.462, .001).p.toArray(), .009, .009, .005, { color: DARK, trait: SKIN, skin: "chest", sides: 8, rows: 4, ink: .4 });
-    // Prayer beads, one gilt.
-    const loop = new T.CatmullRomCurve3(Array.from({ length: 24 }, (_, n) => { const g = n * TAU / 24; return on(surface, g, mix(1.732, 1.53, (.5 + .5 * cos(g)) ** 1.2), .03).p; }), true);
-    loop.arcLengthDivisions = 400;
-    const beads = 23, gap = loop.getLength() / (beads + .5);
-    s.tube(Array.from({ length: 25 }, (_, n) => loop.getPointAt(n / 24 % 1)), .006, { color: DARK, trait: SILK, skin: ["chest", .75, "neck", .25], sides: 5, rings: 48, ink: 0 });
-    for (let n = 0; n < beads; n++) {
-      const p = loop.getPointAt(n ? (n + .25) / (beads + .5) : 0), r = gap * (n ? .5 : .74);
-      if (!n) p.addScaledVector(p.clone().setY(0).normalize(), .012);
-      s.ball(p.x, p.y, p.z, r, r, r, { color: n ? (n % 2 ? 0x5a2c1c : 0x6d3622) : GOLDEN, trait: n ? [.8, .05, 0, 0] : GOLD, skin: ["chest", .75, "neck", .25], sides: 10, rows: 7 });
-    }
-    // Braided red cord from tassel to tassel under the beads, crossed on the back.
-    const braid = (u, t) => tint(0xc4303a, 0x7c1420, .5 + .5 * sin(t * 90 + u * TAU));
-    s.tube(Array.from({ length: 17 }, (_, n) => (n - 8) / 10).map(g => on(surface, g, 1.462 + .086 * (g / .8) ** 2, .009 + .016 * bump(g, 0, .12)).p), .0085, { color: braid, trait: SILK, skin, sides: 6, rings: 40 });
-    // Lacquered straps over the shoulders carry the arm plates.
-    for (const i of SIDES) {
-      const over = curve([[0, .5, 1.545], [.25, .95, 1.607], [.45, 1.4, 1.636], [.62, 1.85, 1.64], [.82, 2.35, 1.607], [1, 2.72, 1.54]]), strap = t => { const [g, y] = over(t); return on(surface, i * g, y, .014); };
-      s.strap(strap, .03, .009, { rings: 16, color: STEEL, trait: LACQUER, skin });
-      for (const e of SIDES) s.strap(t => { const q = strap(t), d = strap(min(1, t + .03)).p.sub(strap(max(0, t - .03)).p).normalize().cross(q.n).normalize(); return { p: q.p.addScaledVector(d, e * .028).addScaledVector(q.n, .005), n: q.n }; }, .0052, .005, { rings: 16, color: GOLDEN, trait: GOLD, skin, ink: .5 });
-    }
-    for (const i of SIDES) {
-      s.tube([[.8, 1.548], [1.15, 1.56], [1.55, 1.56], [2.05, 1.54], [2.6, 1.48], [3.14, 1.4], [3.75, 1.31], [4.35, 1.2]].map(([g, y]) => on(surface, i * g, y, .01).p), .0085, { color: braid, trait: SILK, skin, sides: 6, rings: 26 });
-      const { p } = on(surface, i * .8, 1.548, .018), m = move(p.x, p.y, p.z);
-      s.ball(0, 0, 0, .017, .017, .012, { matrix: m, color: 0xc4303a, trait: SILK, skin: "chest" });
-      s.lathe([[0, -.01], [.0105, -.014], [.0115, -.026], [.008, -.03], [.0125, -.044], [.0155, -.088], [0, -.088]], { matrix: m, color: (u, v) => tint(RED, 0x7c1420, Math.round(u * 12) % 2 ? .5 : 0), trait: SILK, skin: "chest" });
-    }
-  },
-  // Arms: skin, then laced shoulder plates, bracers and clawed hands.
-  (s, rig) => {
-    const a = rig.anatomy, L = a.upper;
-    for (const k of [0, 1]) {
-      const i = SIDES[k], end = L + a.fore;
-      const cut = (g, d) => max(bump(d, .15 + .02 * cos(g), .012) * ease(abs(sin(g)), .2, .6), bump(d, L - .015, .012) * bump(cos(g), 1, .5) * .7, bump(sin(g), 0, .14) * bump(d, .235, .06) * .5);
-      armTube(s, rig, k, -.04, L + a.fore * .3, (v, g) => {
-        const d = mix(-.04, L + a.fore * .3, v);
-        return .012 * bump(d, .07, .07) * (i * sin(g) > -.3 ? 1 : 0) + .014 * bump(d, .225, .07) * max(0, cos(g)) + .012 * bump(d, .2, .08) * max(0, -cos(g)) - .007 * cut(g, d);
-      }, { cap: true, color: (u, v) => tint(HIDE, HIDE, 0, 1 - .85 * cut(u * TAU, mix(-.04, L + a.fore * .3, v))), trait: HIDESKIN, sides: 20, rings: 20 });
-      // Five rows of lamellae ride the outside of the arm; a gilt crown plate caps them.
-      const shell = (u, d, lift, p) => {
-        const g = i * PI / 2 + (u - .5) * 2.35, r = .112 + lift;
-        return p.set(sin(g) * r * 1.02, -d, cos(g) * r * 1.08);
-      };
-      const rest = { matrix: rig.bind["arm" + k], flip: true, back: 0x4a1620, skin: (u, v, p) => { const w = mix(.45, .95, ease(-p.y, -.06, .1)); return ["clav" + k, 1 - w, "plate" + k, w]; } };
-      lames(s, { trait: SCALE, count: 5, from: -.028, height: .043, lift: .012, step: .0075, at: shell, color: STEEL, rim: GOLDEN, uv: (u, v) => px(524 + u * 476, 10 + v * 84), ...rest });
-      // The crown plate domes over the shoulder joint and tucks under the strap.
-      const dome = (u, q, p) => { const g = i * PI / 2 + (u - .5) * 2.7, r = .126 * cos(q) + .004; return p.set(sin(g) * r, .004 + .066 * sin(q), cos(g) * r * 1.08); };
-      s.grid(steps(14, .06, .94), steps(8, .1, .88), (u, v, p) => { dome(u, mix(1.12, -.12, v), p); }, { closed: false, thick: .008, ...rest, trait: GOLD, color: (u, v) => u < .06 || u > .94 || v < .1 || v > .88 ? dye(0xeabf5c) : dye(0xa87428) });
-      // Two short cords lace the plate to the shoulder strap.
-      const surface = trunk(a);
-      for (const [g, u] of [[1.25, .28], [1.95, .72]]) {
-        const from = on((q, y) => surface(q, y, .016), i * g, 1.638, .008).p, to = dome(i > 0 ? u : 1 - u, .78, new T.Vector3()).applyMatrix4(rig.bind["arm" + k]);
-        const top = from.clone().lerp(to, .5); top.y += .008; to.y += .004;
-        s.tube([from, top, to], .008, { color: (u, t) => tint(0xc4303a, 0x7c1420, .5 + .5 * sin(t * 40 + u * TAU)), trait: SILK, sides: 6, rings: 7, skin: (u, t) => ["clav" + k, 1 - .5 * t, "plate" + k, .5 * t] });
-        s.ball(to.x, to.y, to.z, .0125, .0105, .0125, { color: 0xc4303a, trait: SILK, skin: ["clav" + k, .5, "plate" + k, .5], sides: 7, rows: 5 });
-      }
-      // Bracer.
-      armTube(s, rig, k, L + .015, L + a.fore * .8, (v, g) => .016 + .012 * (1 - v) ** 3 + .005 * (cos(g * 3) > .2 ? 1 : 0), { color: STEEL, trait: LACQUER, rings: 7, sides: 18, lining: "start", back: 0x4a1620 });
-      band(s, rig, k, "arm", L + .018, .028, .014, { color: GOLDEN, sides: 18 });
-      band(s, rig, k, "arm", L + a.fore * .79, .017, .013, { color: GOLDEN, sides: 18 });
-      for (const d of [.42, .52]) band(s, rig, k, "arm", L + a.fore * d, .021, .009, { color: RED, trait: SILK, sides: 14 });
-      band(s, rig, k, "arm", L + a.fore * .9, .006, .03, { color: RED, trait: SILK, thick: .007 });
-      (k ? openHand : fist)(s, rig, k, { skin: HIDE, claw: CLAW });
-    }
-  },
-  // Rope girdle with paper streamers, laced skirt plates.
-  (s, rig) => {
-    const a = rig.anatomy, body = trunk(a), skin = trunkSkin(a);
-    s.grid(36, 5, (u, v, p) => { body(u * TAU, mix(1.105, 1.215, v), v === 0 || v === 1 ? .002 : .02, p); }, { color: (u, v) => tint(0x8a6a40, 0x5e4427, .5 + .5 * cos(v * TAU * 2)), skin });
-    const strandAt = (g, b) => b * 3 - g * 22;
-    s.grid(108, 15, (u, v, p) => {
-      const g = u * TAU, b = v * TAU, r = .029 * (1 + .2 * cos(strandAt(g, b))) * (1 + .18 * cos(g)), c = body(g, 1.16, .044, p);
-      const n = Math.hypot(c.x, c.z);
-      p.set(c.x * (1 + cos(b) * r / n), 1.158 - .012 * cos(g) + sin(b) * r, c.z * (1 + cos(b) * r / n));
-    }, { color: (u, v) => tint(ROPE, 0xa98f62, .3 - .3 * cos(strandAt(u * TAU, v * TAU)), .45 + .55 * ease(cos(strandAt(u * TAU, v * TAU)), -.9, -.2)), skin });
-    const twist = (u, t) => tint(ROPE, 0xa98f62, .5 + .5 * sin(t * 40 + u * TAU));
-    const knot = on((g, y) => body(g, y, .07), 0, 1.15).p;
-    s.tube([[-.06, 1.165, knot.z - .012], [-.02, 1.178, knot.z + .018], [.03, 1.155, knot.z + .024], [.034, 1.122, knot.z + .014], [-.004, 1.118, knot.z + .02], [-.036, 1.14, knot.z + .02], [-.01, 1.17, knot.z + .012]], .0235, { color: twist, skin: "hips", sides: 9, rings: 26 });
-    for (const i of SIDES) {
-      s.tube([[i * .012, 1.13, knot.z + .012], [i * .045, 1.09, knot.z + .02], [i * .062, 1.04, knot.z + .012]], t => .015 * (1 - .2 * t), { color: twist, skin: "hips", sides: 8, rings: 10 });
-      // Zigzag paper.
-      const x0 = i * .066, z0 = knot.z + .024;
-      s.grid(1, 9, (u, v, p) => { const n = Math.round(v * 9), leaf = n >> 1, low = n % 2; const x = i * (low ? .017 : -.013) + (u - .5) * .046; p.set(x0 + x, 1.066 - leaf * .043 - low * .052 - (u - .5) * .016 * i, z0 + .012 + leaf * .005 + low * .007 - x * i * .55); },
-        { closed: false, flip: true, thick: .008, color: (u, v) => tint(0xffffff, 0xd9dcea, Math.round(v * 9) % 2 ? 0 : .12), back: 0xeceef6, skin: (u, v) => ["hips", 1 - .3 * v, "leg" + (i > 0 ? 1 : 0), .3 * v] });
-    }
-    // Skirt plates: centre, front quarters, sides and back, each riding on the thigh exactly as the trousers under it do.
-    const hang = (from, to, top, count, height, lift, step) => {
-      const c = (from + to) / 2;
-      lames(s, { trait: SCALE, count, from: 0, height, lift, step, color: STEEL, rim: GOLDEN, back: 0x4a1620, flip: true, divisions: 8,
-        at: (u, d, e, p) => { const y = top - d; body(mix(from, to, u), max(y, a.trunk[1][0]), e + d * .16, p); p.y = y; },
-        uv: (u, v) => px(524 + u * 476 * min(1, (to - from) / 1.1), 10 + v * 84),
-        skin: (u, v, p) => { const d = top - p.y, w = ease(d, -.01, .19) * (abs(sin(c)) < .1 ? .3 : 1), side = ease(p.x, -.08, .08); return ["hips", 1 - w, "leg1", w * side, "leg0", w * (1 - side)]; } });
-    };
-    hang(-.36, .36, 1.125, 5, .052, .036, .001);
-    for (const i of SIDES) { const [p, q] = [i * .42, i * 1.12]; hang(min(p, q), max(p, q), 1.12, 6, .052, .046, .002); const [r, t] = [i * 1.2, i * 2.0]; hang(min(r, t), max(r, t), 1.12, 6, .054, .046, .002); const [x, y] = [i * 2.08, i * 2.72]; hang(min(x, y), max(x, y), 1.12, 6, .052, .046, .002); }
-    hang(PI - .36, PI + .36, 1.125, 6, .052, .036, .001);
-    for (const k of [0, 1]) ribbon(s, rig, k, { width: t => mix(.026, .04, t), color: RED, back: 0x6d1420, edge: GOLDEN, fork: .03, ruffle: .01 });
-  },
-  (s, rig) => bloomers(s, rig, { waist: 1.13, color: WINE, shadow: 0x4b1022, cuff: rig.anatomy.thigh + .075, pad: .02, fit: FIT }),
-  // Greaves under a domed knee plate, bare clawed feet on straw sandals.
-  (s, rig) => {
-    const a = rig.anatomy, fat = curve(FIT);
-    for (const k of [0, 1]) {
-      const i = SIDES[k];
-      const ridge = g => .008 * (1 - ease(min(g, TAU - g) / TAU, .07, .1));
-      legTube(s, rig, k, a.thigh + .045, a.thigh + a.shin * .93, (v, g) => .017 + ridge(g) - .004 * v, { rings: 9, sides: steps(20, .07, .1, .9, .93), color: u => { const g = min(u, 1 - u); return g > .07 && g < .1 ? dye(GOLDEN) : tint(STEEL, 0x3f4150, g < .07 ? .7 : 0); }, trait: LACQUER });
-      band(s, rig, k, "leg", a.thigh + a.shin * .92, g => .012 + ridge(g), .014, { color: GOLDEN, sides: 28 });
-      for (const d of [.27, .78]) band(s, rig, k, "leg", a.thigh + a.shin * d, g => .0135 + ridge(g), .017, { color: RED, trait: SILK, sides: 28 });
-      band(s, rig, k, "leg", a.thigh + .068, .028, .026, { color: 0x4b1022, trait: CLOTH, thick: .01, sides: 22 });
-      // The plate rides on the cloth and bends with it, so neither can pass through the other.
-      const bend = chain([["hips", -1], ["leg" + k, .01, .1], ["shin" + k, a.thigh + .02, .11]]);
-      s.grid(steps(12, .09, .91), steps(9, .14, .9), (u, v, p) => {
-        const d = a.thigh + mix(-.105, .1, v), g = (u - .5) * 2.1 * knee(v)[0], [w, f] = fat(min(d, .5));
-        p.set(sin(g) * (w * .92 + .012), -d, cos(g) ** .92 * (f + .016 + .012 * sin(v * PI)));
-      }, { closed: false, thick: .01, matrix: rig.bind["leg" + k], skin: (u, v, p) => bend(-p.y), trait: LACQUER, back: 0x4a1620, flip: true, color: (u, v) => u < .09 || u > .91 || v < .14 || v > .9 ? dye(GOLDEN) : tint(STEEL, 0x4a4d5e, bump(u, .5, .12)) });
-      legTube(s, rig, k, a.thigh + a.shin * .88, a.thigh + a.shin * 1.05, 0, { rings: 4, color: HIDE, trait: HIDESKIN });
-      foot(s, rig, k, { color: HIDE, trait: HIDESKIN, lift: .022, bulk: 1.12 });
-      toes(s, rig, k, { color: HIDE, claw: CLAW, lift: .022, bulk: 1.12 });
-      sole(s, rig, k, { color: 0x8f7040, top: STRAW, thick: .022, wide: 1.3 });
-      const straw = { matrix: rig.bind["foot" + k], skin: "foot" + k, trait: CLOTH, color: (u, t) => tint(STRAW, 0x7d6034, .5 + .5 * sin(t * 50 + u * TAU)), sides: 6, rings: 12 }, at = instep(rig, k, { lift: .022, bulk: 1.12, r: .0075 });
-      thong(s, rig, k, { lift: .022, bulk: 1.12, r: .0075, ...straw });
-      band(s, rig, k, "leg", a.thigh + a.shin * 1.0, .004, .014, { color: STRAW, trait: CLOTH, thick: .008, skin: "foot" + k });
-      for (const e of SIDES) {
-        s.tube([at(.5, e * PI / 2), at(.44, e * 1.0), at(.37, e * .2), at(.31, -e * .5), at(.27, -e * .95)], .0068, straw);
-        s.tube([at(.12, e * PI / 2), at(.15, e * 1.25), at(.17, e * .85)], .0068, straw);
-      }
-    }
-  },
-  // Iron club: wrapped grip, ring pommel, eight faces studded with gold.
-  (s, rig) => {
-    const m = rig.bind.sword0, skin = "blade0", oct = a => cos(PI / 8) / cos(((a + PI / 8) % (PI / 4) + PI / 4) % (PI / 4) - PI / 8);
-    s.tube([[0, 0, -.27], [0, 0, 0], [0, 0, .33]], t => .0205 + .0022 * sin(t * 150), { matrix: m, skin, color: (u, t) => tint(ROPE, 0x8d7448, .5 + .5 * sin(t * 150)), sides: 10, rings: 48, ink: .7 });
-    s.tube([[0, 0, -.3], [0, 0, -.26]], .027, { matrix: m, skin, color: STEEL, trait: IRON, sides: 10, rings: 2 });
-    s.tube(Array.from({ length: 13 }, (_, k) => { const g = k * TAU / 12; return [0, sin(g) * .032, -.335 + cos(g) * .032]; }), .0095, { matrix: m, skin, color: STEEL, trait: IRON, sides: 7, rings: 20 });
-    const radius = curve([[.31, .034], [.345, .05], [.36, .046], [.7, .06], [1.12, .076], [1.17, .077], [1.2, .062], [1.205, 0]]);
-    s.grid(24, [.31, .335, .345, .362, .366, .5, .7, .9, 1.12, 1.165, 1.19, 1.204, 1.205].map(z => (z - .31) / .895), (u, v, p) => {
-      const z = .31 + v * .895, g = u * TAU, r = (v === 0 ? 0 : radius(z)[0]) * oct(g);
-      p.set(sin(g) * r, cos(g) * r, z);
-    }, { matrix: m, skin, trait: IRON, color: (u, v) => v < .06 && v > .02 ? dye(GOLDEN) : tint(0x343640, 0x565a68, Math.round(u * 24) % 3 ? 0 : 1) });
-    for (let ring = 0; ring < 6; ring++) for (let q = 0; q < 8; q++) {
-      if ((q + ring) % 2) continue;
-      const z = .44 + ring * .135, g = q * PI / 4, r = radius(z)[0] - .004, h = .03;
-      s.lathe([[.0195, 0], [.0175, .007], [.012, .013], [0, h]], { matrix: m.clone().multiply(move(sin(g) * r, cos(g) * r, z, 0, 0, -g)), color: (u, v) => tint(0xb87f28, 0xf6d582, v), trait: GOLD, skin, sides: 7 });
-    }
-  },
-];
-
-export function paint(c) {
-  mirrored(c, () => {
-    // Sunken sockets and temper lines.
-    fill(c, "#7a1420", [22, -300, 60, -318, 128, -350, 172, -346, 166, -300, 140, -262, 84, -258, 50, -262, 30, -274, 22, -300]);
-    line(c, "#8c1a22", 5, [40, -214, 74, -196, 104, -168, 112, -120]);
-    line(c, "#8c1a22", 4, [118, -236, 136, -222, 152, -204, 160, -180]);
-    line(c, "#8c1a22", 5, [10, -352, 16, -376, 14, -396, 8, -412]);
-    line(c, "#a3252a", 4, [40, -392, 70, -410, 108, -412, 132, -402]);
+function head(f, w) {
+  const skin = bone("head");
+  // Shell of the face from chin to hairline, front and side read separately.
+  const outline = curve([[1.883, .012], [1.888, .032], [1.9, .046], [1.92, .061], [1.94, .076], [1.96, .0855], [2.0, .0925], [2.05, .0945], [2.1, .095], [2.15, .092]]);
+  const brow = curve([[1.883, .194], [1.89, .201], [1.905, .204], [1.92, .202], [1.93, .205], [1.94, .207], [1.948, .203], [1.956, .208], [1.965, .21], [1.985, .209], [2.01, .206], [2.024, .206], [2.038, .217], [2.05, .217], [2.08, .211], [2.1, .206], [2.15, .188]]);
+  const snout = curve([[1.883, 0], [1.93, .001], [1.955, .003], [1.966, .013], [1.974, .0225], [1.984, .022], [2.0, .015], [2.018, .008], [2.035, .004], [2.055, 0], [2.15, 0]]);
+  const rim = curve([[1.883, .15], [1.9, .125], [1.92, .1], [1.94, .076], [1.97, .068], [2.04, .062], [2.07, .035], [2.1, .04], [2.15, .08]]);
+  visage(f, "face", { outline, brow, snout, rim, from: 1.8835, to: 2.149, nose: .0165, wedge: (t, y) => mix(.38, .58, ease(y, 1.92, 1.97)) * (1 - .35 * ease(y, 2.06, 2.12)) * t ** .95 },
+    { rows: 46, thick: .006, skin, density: 1.7, soften: calm([2.0, .06], .4), paint: { front: 60, sharp: 14, mirror: true, top: 0, floor: { side: 1.9 }, hole: { front: [.035, .135, 2.088, 2.25], side: [.108, .2, 2.088, 2.25] } }, inner: { solid: 0xb8493f } });
+  // Jaw and neck.
+  f.ring("neck", [[1.83, 0, .14, .13, -.09], [1.87, 0, .106, .139, -.07], [1.9, 0, .09, .135, -.055], [1.93, 0, .083, .15, -.045], [1.96, 0, .083, .15, -.03], [2.0, 0, .08, .12, .0], [2.07, 0, .075, .1, .02]], { cap: false, sides: 24, rings: 10, kind: SKIN, skin: w.column, paint: { ...skinned, mirror: true, only: ["flesh"] } });
+  both((i, k) => {
+    f.lock("ear" + k, [[i * .088, 2.003, .0705], [i * .104, 2.0244, .0495], [i * .1195, 2.0425, .036], [i * .142, 2.0665, .0085]], .032, .0105, { root: .95, belly: .12, sharp: 1.5, sides: 10, up: [i * .75, -.15, .6], kind: SKIN, skin, density: 1.4, paint: { mirror: true, front: 2, only: ["flesh"], skip: ["dark", "black"], near: 5, base: [0xd4554a, 0xd4554a], shade: .5, melt: .04 } });
+    f.tube("tusk" + k, [[i * .0485, 1.936, .167], [i * .051, 1.95, .1695], [i * .05, 1.9725, .172]], t => .0108 * (1 - t) ** .85 + .0006, { sides: 8, rings: 6, kind: SKIN, skin, paint: { solid: 0xf6efdc } });
+    // Horns.
+    const width = curve([[0, .028], [.16, .0315], [.24, .03], [.45, .0235], [.65, .0175], [.85, .0085], [1, .001]]);
+    f.tube("horn" + k, [[i * .067, 2.1, .142], [i * .088, 2.137, .154], [i * .108, 2.18, .174], [i * .1195, 2.225, .183], [i * .1175, 2.265, .178], [i * .109, 2.3, .166], [i * .097, 2.328, .151]], t => width(t)[0], { sides: 14, rings: 20, kind: METAL, skin, density: 1.2, paint: { mirror: true, front: 2, skip: ["slate", "dim"], near: 2, base: [0xb9782b, 0xb9782b] } });
   });
-  eye(c, { x: 92, y: -288, w: 48, h: 21, tilt: .2, iris: ["#a35a00", "#ffb400", "#fff07a"], ring: "#3a0d08", lash: "#1a0b10", lashWidth: 12, white: "#fff0b8", sheen: "#e0a040", size: .58, glow: "#ffffffaa", lower: .9 });
-  c.save(); c.translate(256, 500);
-  line(c, "#5c0d16", 9, [-76, -96, -44, -118, 44, -118, 76, -96]);
-  line(c, "#8c1a22", 4, [-34, -84, -12, -78, 12, -78, 34, -84]);
-  fill(c, "#6b111a", [-24, -186, -34, -178, -30, -168, -16, -174, -20, -180, -22, -184, -24, -186]);
-  fill(c, "#6b111a", [24, -186, 34, -178, 30, -168, 16, -174, 20, -180, 22, -184, 24, -186]);
-  c.restore();
-  // One row of laced scales.
-  c.save(); c.beginPath(); c.rect(520, 6, 484, 92); c.clip();
-  for (let x = 524; x < 1000; x += 28) {
-    c.fillStyle = "#15161c"; c.fillRect(x, 10, 2.5, 84);
-    c.fillStyle = "#c22a35"; c.fillRect(x + 6, 26, 6, 26); c.fillRect(x + 16, 26, 6, 26);
-    c.fillStyle = "#e2555c"; c.fillRect(x + 7, 28, 2, 22); c.fillRect(x + 17, 28, 2, 22);
-  }
-  c.fillStyle = "#565a6a"; c.fillRect(520, 86, 484, 4);
-  c.restore();
+  hair(f);
 }
+
+function hair(f) {
+  const swing = p => { const e = ease(1.98 - p.y, 0, .22); return ["head", ease(p.y, 1.94, 2.06) + 1e-4, "hair", (1 - ease(p.y, 1.94, 2.06)) * (1 - e) + 1e-4, "hair1", e + 1e-4]; };
+  const o = { kind: HAIR, skin: swing, paint: { mirror: true, loose: true, inset: .009, top: .3, only: ["dark"], skip: ["pale", "flesh"], seed: 0x35343c } };
+  // Combed-back cap above the hairline.
+  f.ring("cap", [[2.1, 0, .098, .2, -.11], [2.115, 0, .102, .2, -.11], [2.14, 0, .1055, .1895, -.1], [2.17, 0, .098, .162, -.082], [2.195, 0, .078, .122, -.07], [2.21, 0, .05, .08, -.05], [2.217, 0, .012, .03, -.02]], { ...o, sides: 34, rings: 14, skin: bone("head"), paint: { ...o.paint, skip: ["pale", "flesh", "brown", "gold"] },
+    shape: (g, p) => { const widow = ease(cos(g), .3, .95) * ease(2.15 - p.y, 0, .05); p.y += .03 * widow * ease(abs(p.x), 0, .05); } });
+  const corner = curve([[1.69, .004, -.21, -.19], [1.725, .07, -.268, -.15], [1.755, .13, -.28, -.13], [1.8, .18, -.27, -.12], [1.85, .197, -.254, -.12], [1.89, .204, -.231, -.12], [1.94, .201, -.214, -.09], [1.98, .19, -.2, -.08], [2.03, .18, -.18, -.06], [2.07, .175, -.16, -.04], [2.11, .154, -.134, -.02], [2.15, .114, -.102, 0], [2.18, .086, -.072, 0]]);
+  f.ring("mane", [[1.69, 0, .004, -.178, -.21, 2, -.19], [1.705, 0, .035, -.16, -.245, 2, -.18], [1.725, 0, .07, -.125, -.268, 2, -.15], [1.755, 0, .13, -.1, -.28, 2, -.13], [1.8, 0, .18, -.07, -.27, 2.8, -.12], [1.85, 0, .197, -.065, -.254, 3.6, -.12], [1.89, 0, .204, -.052, -.231, 4, -.12], [1.94, 0, .201, .026, -.214, 4, -.09],
+    [1.98, 0, .19, .05, -.2, 4, -.08], [2.03, 0, .18, .068, -.18, 4, -.06], [2.07, 0, .175, .085, -.16, 4, -.04], [2.11, 0, .154, .1, -.134, 3.4, -.02], [2.15, 0, .114, .115, -.102, 2.7, 0], [2.18, 0, .086, .11, -.072, 2.7, 0]], { ...o, sides: 56, rings: 34, soften: calm([1.95, -.08], .8), paint: { ...o.paint, geo: 1, front: 6, back: 6, side: 9, top: .01, sharp: 8, inset: .004 }, shape: (g, p) => {
+    // A square corner behind keeps the profile and the back each on its own face; the light stays round.
+    if (cos(g) < 0) { const [w, z, m] = corner(p.y), t = max(abs(p.x) / w, (m - p.z) / (m - z), .5), k = mix(1, 1 / t, .94 * ease(p.y, 1.76, 1.84) * (1 - ease(p.y, 2.1, 2.16))); p.x *= k; p.z = m + (p.z - m) * k; const a = p.x / w, b = (m - p.z) / (m - z); p.z += .02 * a * a * b * b; p.x *= 1 - .07 * b * b; }
+    const comb = .0012 * (cos(g * 11 + p.y * 8) + .5 * cos(g * 19 - p.y * 6)) * ease(p.y, 1.57, 1.68); p.x += sin(g) * comb; p.z += cos(g) * comb;
+    // Combed back behind the ears, so their tips stand clear.
+    const k = ease(p.z, -.045, -.012) * ease(p.y, 1.925, 1.965) * (1 - ease(p.y, 2.09, 2.13)), side = max(.05, .122 - (p.z - .01) * .9);
+    p.x = Math.sign(p.x) * mix(abs(p.x), min(abs(p.x), side), k);
+  } });
+  // Tufts carry their own painted strands, so they read as the same lock from every side.
+  const DIM = [0x25252d, 0x2d2d37, 0x363641];
+  const INKY = { near: 5, inset: .006, strand: DIM }, SWEPT = { ...INKY, side: 60, sharp: 8, top: 0, inset: .0055, melt: .001 };
+  const flick = (name, line, wide, thick, up, paint, sharp = 1.35) => f.lock(name, line, wide, thick, { ...o, soften: calm([1.95, -.08], .65), up, root: .85, belly: .2, sharp, sides: 10, rings: 16, paint: { ...LOCK, geo: 1, ...paint } });
+  flick("top", [[.004, 2.165, .15], [.008, 2.192, .11], [.016, 2.211, .066], [.028, 2.223, .034], [.034, 2.238, .012]], .03, .018, [0, 1, .3]);
+  flick("top2", [[-.02, 2.165, .15], [-.026, 2.196, .1], [-.03, 2.213, .062], [-.034, 2.219, .036], [-.03, 2.228, .02]], .018, .014, [0, 1, .3]);
+  both((i, k) => {
+    // Tufts broad from the front leave the outline at the sides; tufts broad from the side leave it at the back. Every tip turns up.
+    flick("s1" + k, [[i * .05, 2.165, -.0], [i * .092, 2.146, -.02], [i * .13, 2.116, -.045], [i * .162, 2.1, -.068], [i * .198, 2.109, -.095]], .031, .016, [0, 0, 1], SWEPT);
+    flick("s2" + k, [[i * .07, 2.09, -.04], [i * .115, 2.056, -.06], [i * .155, 2.02, -.084], [i * .19, 1.998, -.105], [i * .23, 2.007, -.135]], .037, .018, [0, 0, 1], SWEPT);
+    flick("s3" + k, [[i * .08, 2.02, -.08], [i * .13, 1.978, -.1], [i * .175, 1.935, -.122], [i * .213, 1.913, -.145], [i * .256, 1.924, -.172]], .041, .019, [0, 0, 1], SWEPT);
+    flick("s4" + k, [[i * .09, 1.95, -.1], [i * .158, 1.87, -.12], [i * .19, 1.81, -.145], [i * .17, 1.742, -.165]], .046, .024, [i * .5, .2, -1]);
+  });
+  // [centre line from the crown to the tip, half width] down the back of the head.
+  [[[.0, 2.186, -.02], [.0, 2.182, -.065], [.0, 2.183, -.105], [.0, 2.204, -.14], .024], [[.0, 2.13, -.07], [.0, 2.096, -.135], [.0, 2.069, -.185], [.0, 2.065, -.213], [.0, 2.089, -.237], .036], [[.0, 2.04, -.11], [.0, 2.0, -.18], [.0, 1.973, -.225], [.0, 1.964, -.258], [.0, 1.984, -.289], .038], [[.0, 1.945, -.14], [.0, 1.9, -.205], [.0, 1.872, -.252], [.0, 1.853, -.29], [.0, 1.868, -.326], .039]]
+    .forEach((q, n) => flick("b" + n, q.slice(0, -1), q.at(-1), n ? .0008 : .0016, [1, 0, 0], { ...INKY, side: 400, back: n ? 60 : 4e4, front: .004, sharp: 2, top: 0, inset: .005, melt: .001 }));
+  // Lower edge of the mane: one long tail between two shorter ones.
+  flick("tail", [[.0, 1.9, -.19], [.0, 1.81, -.23], [.0, 1.72, -.238], [.0, 1.64, -.216], [-.003, 1.561, -.18]], .104, .036, [0, 0, -1], { back: 400, only: ["dark", "ink", "slate"] }, 1.7);
+  both((i, k) => {
+    flick("d2" + k, [[i * .08, 1.86, -.165], [i * .112, 1.785, -.2], [i * .105, 1.72, -.212], [i * .077, 1.65, -.205]], .058, .026, [i * .2, 0, -1], { back: 400, side: 120, only: ["dark", "ink", "slate"] });
+  });
+  // Inner lock along the spine, then the swept tips that show in profile below the shoulder.
+  flick("c0", [[0, 1.8, -.18], [0, 1.73, -.188], [0, 1.66, -.187], [0, 1.588, -.176]], .04, .05, [1, 0, 0], { back: 400, strand: DIM });
+  flick("c1", [[0, 1.83, -.2], [0, 1.77, -.254], [0, 1.715, -.272], [0, 1.662, -.281]], .03, .03, [1, 0, 0], { back: 400, strand: DIM });
+  flick("c2", [[0, 1.74, -.21], [0, 1.67, -.226], [0, 1.62, -.231], [0, 1.576, -.25]], .028, .02, [1, 0, 0], { back: 400, strand: DIM });
+}
+
+const TRUNK = [[1.3, 0, .197, .262, -.065, 2.2], [1.36, 0, .1945, .271, -.052, 2.2], [1.42, 0, .1965, .275, -.057, 2.2], [1.46, 0, .2115, .279, -.075, 2.2], [1.5, 0, .237, .28, -.1, 2.2], [1.54, 0, .257, .2825, -.122, 2.2], [1.575, 0, .272, .277, -.137, 2.2], [1.6, 0, .28, .2885, -.142, 2.3], [1.64, 0, .286, .29, -.148, 2.3],
+    [1.68, 0, .282, .278, -.15, 2.3], [1.72, 0, .27, .254, -.148, 2.2], [1.76, 0, .25, .21, -.142], [1.8, 0, .218, .165, -.13], [1.835, 0, .172, .145, -.112], [1.865, 0, .124, .138, -.09], [1.885, 0, .1, .134, -.07]];
+
+// Lines of the cords on the skin: crossing behind, and hanging over the chest.
+const RIBS = loft(TRUNK), CHEST = [[-.17, 1.713, .194], [-.12, 1.695, .245], [-.06, 1.681, .275], [0, 1.6765, .279], [.06, 1.681, .275], [.12, 1.695, .245], [.17, 1.713, .194]];
+const CROSS = i => [[.172, 1.726], [.1, 1.678], [.01, 1.622], [-.08, 1.574], [-.17, 1.537], [-.225, 1.522]].map(([a, y]) => {
+  const x = i * a, p = RIBS(y, PI / 2, new Vector3());
+  RIBS(y, PI - Math.asin(clamp(abs(x) / p.x, 0, 1) ** 1.12), p, { extra: .004 });
+  return [x, y, p.z + .008 * Math.exp(-((x / .03) ** 2))];
+});
+
+function torso(f, w) {
+  f.ring("trunk", TRUNK, { sides: 56, rings: 34, cap: false, kind: SKIN, skin: w.trunk, density: 1.1,
+    shape: (g, p) => {
+      // Chest and belly are cut by the middle line and the lower edge of the pectorals.
+      const c = max(0, cos(g)), mid = Math.exp(-((p.x / .02) ** 2)), pec = ease(p.y, 1.56, 1.6) * (1 - ease(p.y, 1.68, 1.74));
+      p.z -= c * mid * (.008 * (1 - pec) + .02 * pec) * ease(p.y, 1.34, 1.4) + c * .008 * Math.exp(-(((p.y - 1.563 + .25 * abs(p.x) ** 2) / .012) ** 2));
+      p.z -= .027 * c * ease(abs(p.x), .1, .175) * ease(p.y, 1.55, 1.61) * (1 - ease(p.y, 1.72, 1.79));
+      // Shoulder blades and spine.
+      const b = max(0, -cos(g)); p.z += b * .014 * Math.exp(-((p.x / .03) ** 2)) * ease(p.y, 1.36, 1.5);
+    }, paint: { top: .1, mirror: true, hole: { side: [[-.13, .125, 1.53, 1.95], [.18, .285, 1.615, 1.79]], back: [[.14, .26, 1.68, 1.77], [-.19, .19, 1.62, 1.92]], front: [[-.09, .09, 1.652, 1.7], [.03, .17, 1.66, 1.72], [.135, .215, 1.6, 1.755], [.12, .23, 1.75, 1.87]] }, only: ["flesh"], skip: { front: ["cord"], back: ["cord"], side: ["cord"], top: ["cord", "brown", "black"] }, near: 9, fill: RED, strokes: [CROSS(-1), CROSS(1), CHEST].map(line => [0xbd463b, [.0125], line]) } });
+  // The cords behind hug the ribs and vanish into the armpits.
+  both((i, k) => f.tube("sling" + k, [...CROSS(i), [i * -.242, 1.529, .012], [i * -.252, 1.552, .032], [i * -.236, 1.6, .045]], [.0108, .009], { sides: 10, rings: 44, up: [0, 1, 0], skin: w.trunk, density: 1.7, paint: PLAIT(36) }));
+  both((i, k) => {
+    f.limb("arm" + k, i, [[.15, 1.8, 1.54, .16, -.128], [.2, 1.806, 1.55, .15, -.13], [.25, 1.804, 1.578, .135, -.126], [.3, 1.8, 1.594, .124, -.12], [.35, 1.794, 1.581, .116, -.114], [.4, 1.785, 1.5755, .112, -.108], [.45, 1.772, 1.583, .108, -.1], [.5, 1.758, 1.6005, .105, -.094], [.54, 1.75, 1.603, .104, -.09], [.58, 1.742, 1.6, .094, -.076], [.6, 1.73, 1.61, .082, -.064], [.62, 1.72, 1.62, .07, -.05]],
+      { sides: 28, rings: 20, kind: SKIN, skin: w.arm, paint: { top: .5, hole: { back: [.15, .26, 1.685, 1.765], front: [.12, .23, 1.75, 1.87] }, only: ["flesh"], skip: ["cord", "dark", "black"], near: 9, fill: RED } });
+    gauntlet(f, w, i, k);
+    pauldron(f, i, k);
+  });
+  // Rosary.
+  const chest = bone("chest");
+  [[.068, 1.7625, .209, .0322], [.1135, 1.786, .195, .0325], [.144, 1.82, .161, .0322], [.1565, 1.8575, .11, .0312], [.151, 1.8885, .053, .0295], [.147, 1.9, .002, .0285], [.138, 1.9, -.043, .0275]].forEach(([x, y, z, r], n) => both((i, k) => f.ball(`bead${n}${k}`, [i * x, y, z], [r, r, r], { sides: 14, rows: 9, kind: METAL, skin: chest, density: .7, paint: { solid: 0x744c36, bead: .7 } })));
+  f.ball("goldbead", [0, 1.7525, .243], [.0395, .0395, .0385], { sides: 18, rows: 12, kind: METAL, skin: chest, paint: { solid: GOLD, gilt: 1 } });
+  // Braided cord across the chest with its two tassels.
+f.tube("cord", CHEST, [.0112, .0095], { sides: 10, rings: 36, up: [0, 1, 0], kind: CLOTH, skin: w.trunk, density: 1.7, paint: PLAIT(26) });
+  const tie = { kind: CLOTH, skin: chest, paint: { front: 3, side: 0, only: ["red"], base: [CORD, CORD] } };
+  both((i, k) => {
+    // Rosette knot of the braid with a bound tassel under it.
+    f.ball("tie" + k, [i * .1775, 1.7135, .207], [.0185, .0215, .027], { ...tie, paint: { ...tie.paint, side: 1 }, sides: 16, rows: 12 });
+    hoop(f, "rosette" + k, a => [i * (.1775 + sin(a) * .0182), 1.7135 + cos(a) * .0182, .2165], .0068, { points: 12, rings: 32, sides: 8, up: [0, 0, 1], skin: chest, paint: { solid: 0xae2036, twist: 9 } });
+    hoop(f, "clasp" + k, a => [i * (.186 + sin(a) * .0135), 1.737 + cos(a) * .0125, .174 - .012 * cos(a)], [.0058, .0072], { points: 12, rings: 24, sides: 7, kind: METAL, skin: chest, up: [0, 0, 1], paint: { solid: 0xdca23f, gilt: .95 } });
+    f.ring("tassel" + k, [[1.62, i * .1795, .0255, .253, .208], [1.629, i * .1795, .0275, .256, .208], [1.655, i * .179, .0245, .254, .206], [1.677, i * .1785, .018, .247, .204], [1.689, i * .178, .0125, .24, .206], [1.696, i * .1775, .0125, .236, .206]], { ...tie, sides: 26, rings: 10, density: 1.8, paint: { solid: 0xb82a40, pleat: 13, shade: .7 }, shape: (g, p) => { p.y += .0045 * cos(g * 11) * ease(1.641 - p.y, 0, .02); } });
+    hoop(f, "bind" + k, a => [i * .178 + sin(a) * .0125, 1.69, .222 + cos(a) * .0165], .0046, { points: 10, rings: 16, sides: 6, up: [0, 1, 0], skin: chest, paint: TWIST(9) });
+  });
+}
+
+function gauntlet(f, w, i, k) {
+  const rows = [[.594, 1.75, 1.589, .1, -.079], [.6, 1.76, 1.586, .104, -.082], [.625, 1.766, 1.583, .105, -.082], [.65, 1.7635, 1.585, .104, -.08], [.7, 1.7525, 1.602, .094, -.073], [.75, 1.7345, 1.6175, .078, -.061], [.79, 1.7235, 1.6265, .066, -.05], [.81, 1.7205, 1.6295, .062, -.044]];
+  const dark = { ...HIDE, front: 1, back: 1, side: .1 };
+  // Sleeve of the bracer; the cords lie on it and pass under the upper plate.
+  f.limb("bracer" + k, i, rows.map(([x, top, low, a, b]) => [x, top - .011, low, a - .006, b + .006]), { sides: 28, rings: 18, lining: true, thick: .008, skin: w.arm, paint: dark, inner: { solid: INK } });
+  [.6325, .65].forEach((x, n) => hoop(f, `wrap${k}${n}`, a => [i * x, 1.6685 + cos(a) * .0855, .0115 + sin(a) * .086], .0078, { points: 14, rings: 28, sides: 7, up: [1, 0, 0], skin: w.arm, paint: BRAID }));
+  const at = curve(rows), low = curve([[.58, .8], [.6, 1.13], [.62, 1.2], [.7, 1.24], [.76, 1.36], [.8, 1.45]]);
+  const over = (x, g, p, extra = 0) => { const [top, bottom, a, b] = at(max(x, .594)), cy = (top + bottom) / 2; return p.set(i * x, cy + cos(g) * ((top - bottom) / 2 + extra), (a + b) / 2 + sin(g) * ((a - b) / 2 + extra)); };
+  f.grid("bracket" + k, 22, 12, (u, v, p) => { const x = mix(.582, .802, v); return over(x, (u * 2 - 1) * low(x)[0], p, .002); }, { closed: false, flip: i < 0, thick: .008, kind: METAL, skin: w.arm, paint: { solid: 0x4a4a52, gloss: .05, shade: .6 }, inner: { solid: INK } });
+  const gold = { kind: METAL, skin: w.arm, paint: GILT }, spot = (x, g, e) => over(x, g, new Vector3(), e).toArray(), reach = [.8, .76, .7, .64, .605, .588].map(x => [x, low(x)[0]]);
+  f.tube("bracketrim" + k, [...reach.map(([x, g]) => spot(x, g, .004)), ...[.55, 0, -.55].map(g => spot(.582, g, .004)), ...reach.map(([x, g]) => spot(x, -g, .004)).reverse()], t => { const e = 1 - ease(abs(t - .5), .12, .44); return [mix(.005, .0078, e), mix(.0066, .0112, e)]; }, { ...gold, up: [0, .3, 1], rings: 60, sides: 8 });
+  hoop(f, "band" + k, a => [i * (.806 + .006 * cos(a)), 1.676 + cos(a) * .0495, .009 + sin(a) * .0575], [.0112, .0062], { ...gold, up: [1, 0, 0], points: 14, rings: 28, sides: 8 });
+  // Plate over the back of the hand, tapering to a rounded end.
+  const gaps = { crease: [0x6c1c20, .895, .0026, .05, .0155, -.0195, -.0575], shade: 1, gloss: .1, even: 1 };
+  const back = (t, s, p, e = 0) => { const half = .046 * Math.sqrt(max(.0004, 1 - max(0, (t - .855) / .0472) ** 2)); return p.set(i * t, mix(1.7225, 1.7135, (t - .805) / .097) - .011 * s * s * (half / .046) + e, .006 + s * half); };
+  f.grid("guard" + k, 12, 8, (u, v, p) => back(mix(.805, .902, v), u * 2 - 1, p), { closed: false, flip: i < 0, thick: .007, kind: METAL, skin: bone("wrist" + k), paint: { solid: 0x4a4a52, gloss: .12 }, inner: { solid: INK } });
+  const lip = [.812, .835, .858, .876, .89, .899], point = (t, s) => back(t, s, new Vector3(), -.001).toArray();
+  f.tube("guardrim" + k, [...lip.map(t => point(t, 1)), point(.902, 0), ...lip.map(t => point(t, -1)).reverse()], [.0052, .0066], { ...gold, skin: bone("wrist" + k), up: [0, 1, 0], fixed: true, rings: 40, sides: 7 });
+  f.limb("cuff" + k, i, [[.803, 1.7165, 1.6265, .0605, -.0475], [.822, 1.7145, 1.6235, .064, -.0505]], { sides: 24, rings: 2, lining: true, thick: .004, skin: bone("wrist" + k), paint: { solid: 0x40343d, shade: .8 }, inner: { solid: INK } });
+  hand(f, w, i, k, { y: 1.683, z: .006, size: 1.8, tall: 1.42, taper: .36, spread: .12, paint: { solid: 0xe2624f, nail: 0x3d3b46, nailfrom: .93, ...gaps }, skin: RED, root: .875, reach: 1.07,
+    fingers: [[.0166, .797], [-.0055, .8085], [-.0289, .8], [-.0517, .784]], cover: { solid: 0xe2624f, ...gaps },
+    palm: [[.8, 1.712, 1.63, .059, -.045], [.83, 1.7115, 1.627, .062, -.0505], [.86, 1.711, 1.6255, .064, -.069], [.89, 1.71, 1.634, .064, -.085, 2.4], [.915, 1.708, 1.645, .058, -.088, 2.7], [.93, 1.704, 1.654, .052, -.087, 2.7]],
+    girth: 1.12, thumbnail: { nailto: [0, .5, .866] },
+    thumb: [[.83, 1.664, .036], [.862, 1.659, .056], [.893, 1.657, .0665], [.924, 1.659, .0695], [.96, 1.663, .068]] });
+}
+
+// Lamellar shoulder guard: an arch along the arm whose ends hang lower in front and behind.
+function pauldron(f, i, k) {
+  const skin = bone("plate" + k), top = curve([[0, 1.8605], [.1, 1.8545], [.35, 1.852], [.6, 1.839], [.85, 1.8155], [1, 1.796]]), deep = curve([[-.06, .15], [.05, .152], [.11, .164], [.5, .166], [1, .161]]);
+  const at = (v, g, p, extra = 0) => {
+    const [y] = top(max(v, 0)), [r] = deep(v), c = cos(g), drop = mix(.146, .14, v);
+    return p.set(i * (mix(.196, .505, v) + mix(.05, .04, v) * c), y - drop + (drop + extra) * c, .001 + (r + extra) * sin(g));
+  };
+  const bend = 1.5;
+  const seat = (v, g) => { const tier = [.262, .502, .742].reduce((n, q) => n + (v > q ? 1 : 0), 0), t = clamp((v - [0, .262, .502, .742][tier]) / .24); return at(v, g, new Vector3(), .004 + .006 * (1 - t)).toArray(); };
+  const seams = [.262, .502, .742].map(v => [0x202128, [.0028, .0028], Array.from({ length: 13 }, (_, n) => at(v, mix(-1.42, 1.42, n / 12), new Vector3(), .007).toArray())]);
+  // Stitches: a dot after each seam and a long one before the next.
+  const stitch = [-1.2, -.8, -.38, 0, .38, .8, 1.2].flatMap(g => [0, .262, .502, .742].flatMap(v => abs(g) < .3 ? [[v + .022, v + .036, .0074], [v + .066, v + .222, .0062]] : abs(g) < .5 ? [[v + .03, v + .058, .0068], [v + .1, v + .216, .0062]] : [...(v ? [[v + .038, v + .05, .0078]] : []), [v + .125, v + (v > .7 ? .185 : .208), .0062]]).map(([a, b, wide]) => [wide, [0, .25, .5, .75, 1].map(t => seat(mix(a, b, t), g))]));
+  // Lower ends of the plates: a gilt line on the first, dark iron on the next two.
+  const foot = [-1, 1].flatMap(q => [[0x2f2e35, [.0085], [-.05, .1, .3, .5, .7]], [0xc08a3e, [.0032], [.0, .1, .2, .25]]].map(([hue, wide, line], n) => [hue, wide, line.map(v => at(v, q * (n ? 1.385 : 1.44), new Vector3(), .008).toArray())]));
+  const laces = [...stitch.map(([wide, line]) => [0x4d1015, [wide], line]), ...stitch.map(([wide, line]) => [0xbc2829, [wide - .0016], line])];
+  f.grid("plate" + k, 26, [-.055, 0, .05, .08, .11, .18, .26, .265, .3, .5, .505, .54, .74, .745, .78, .94, 1], (u, v, p) => {
+    const tier = [.262, .502, .742].reduce((n, q) => n + (v > q ? 1 : 0), 0), start = [0, .262, .502, .742][tier], t = clamp((v - start) / .24);
+    at(v, (u * 2 - 1) * (bend - .045 - .03 * ease(v, .35, .75)), p, .004 + .006 * (1 - t));
+  }, { closed: false, flip: i < 0, thick: (u, v) => rimmed(.012)(u, (v + .055) / 1.055), kind: METAL, skin, density: 1.15, paint: { side: 0, sharp: 5, mirror: true, near: 17, skip: { front: ["red"], back: ["red"] }, strokes: [...foot, ...seams, ...laces] }, inner: { solid: INK } });
+  // Red cords along the seams, seen end-on from the side.
+  [.502, .742].forEach((v, n) => f.tube(`cord${n}${k}`, Array.from({ length: 13 }, (_, j) => at(v + .012, mix(-.62, .62, j / 12), new Vector3(), .0095).toArray()), .0013, { kind: CLOTH, skin, up: [1, 0, 0], rings: 24, sides: 5, paint: { solid: 0x86202a, shade: .5 } }));
+  const gold = { kind: METAL, skin, up: [1, 0, 0], paint: GILT };
+  [[.0, "in", [.0188, .0155]], [1, "out", [.0178, .0142]]].forEach(([v, n, r]) => f.tube(`edge${n}${k}`, Array.from({ length: 15 }, (_, j) => { const g = mix(-bend - .015, bend + .015, j / 14), [x, y, z] = at(v, g, new Vector3(), v ? .001 : .005).toArray(); return [v ? x : x - i * (.004 + .013 * (1 - cos(g))), y, z]; }), t => r.map(q => q * Math.sqrt(clamp(min(t, 1 - t) / .012 + .3))), { ...gold, rings: 28, sides: 8 }));
+  f.ball("rivet" + k, at(.058, 1.166, new Vector3(), .009).toArray(), [.0078, .0078, .0072], { ...gold, sides: 12, rows: 8 });
+  hoop(f, "buckle" + k, a => [i * (.189 + sin(a) * .0265), 1.735 + cos(a) * .0155, -.156 + .004 * sin(a)], [.0105, .0125], { points: 12, rings: 24, sides: 7, kind: METAL, skin, up: [0, 0, 1], paint: { solid: 0xdca23f, gilt: .95 } });
+}
+
+function waist(f, w) {
+  const hips = bone("hips"), wide = w.column;
+  // Belt whose upper rim opens like a collar and laps over itself behind, rope over it.
+  const rim = s => .032 * ease(s, .12, .75) - .008 - .016 * Math.exp(-(((s - .11) / .05) ** 2)) - .012 * Math.exp(-(((2 - s) / .03) ** 2));
+  f.ring("belt", [[1.238, 0, .2265, .2745, -.088, 2.2], [1.246, 0, .2295, .279, -.09, 2.2], [1.262, 0, .2265, .275, -.088, 2.2], [1.29, 0, .212, .27, -.075, 2.2], [1.325, 0, .2085, .277, -.071, 2.2], [1.334, 0, .2075, .28, -.072, 2.2], [1.338, 0, .205, .277, -.07, 2.2]], { density: 1, sides: 44, rings: 12, cap: false, lining: true, thick: .008, kind: METAL, skin: wide,
+    shape: (g, p, u, t) => { const s = 1 - cos(g); p.y += t > .5 ? rim(s) : .021 * ease(s, .1, 1.6); }, paint: { solid: 0x99652f, gloss: .12, shade: 1 }, inner: { solid: 0x7d5326 } });
+  hoop(f, "beltrim", a => { const s = 1 - cos(a); return [power(sin(a), 2 / 2.2) * .2065, 1.336 + rim(s), .1045 + power(cos(a), 2 / 2.2) * .1755]; }, [.0038, .0036], { kind: METAL, skin: wide, up: [0, 1, 0], points: 40, rings: 80, sides: 7, paint: { solid: GOLD, gilt: .84 } });
+  hoop(f, "beltfoot", a => [power(sin(a), 2 / 2.2) * .229, 1.244 + .021 * ease(1 - cos(a), .1, 1.6), .0945 + power(cos(a), 2 / 2.2) * .184], .0052, { kind: METAL, skin: wide, up: [0, 1, 0], points: 28, rings: 56, sides: 7, paint: { solid: GOLD, gilt: .78 } });
+  // Sacred rope: three strands laid round a dark core.
+  const course = (t, out, y) => { const a = t * 2 * PI, h = 1 - cos(a); return [sin(a) * (.2045 + out), 1.281 + .0175 * min(h, 1) + .001 * max(0, h - 1) + y, .0925 + cos(a) * (.1785 + out)]; }, laid = { loop: true, fixed: true, skin: hips };
+  f.tube("core", Array.from({ length: 24 }, (_, j) => course(j / 24, 0, 0)), .027, { ...laid, up: [0, 1, 0], rings: 40, sides: 6, paint: { solid: 0x8f6a48 } });
+  [0, 1, 2].forEach(n => f.tube("rope" + n, Array.from({ length: 72 }, (_, j) => { const t = j / 72, a = (n / 3 + 6 * t) * 2 * PI, k = 1 - .06 * ease(1 - cos(t * 2 * PI), .6, 1.8); return course(t, sin(a) * .0145 * k, cos(a) * .0175 * k); }), t => .0232 * (1 - .06 * ease(1 - cos(t * 2 * PI), .6, 1.8)), { ...laid, up: [0, 1, 0], rings: 112, sides: 11, paint: { solid: 0xf6e4cc, shade: 1, fibre: 8, groove: [n / 3, -6] } }));
+  const rope = { skin: hips, paint: { mirror: true, front: 2, inset: .001, skip: ["brass"], near: 3 } };
+  both((i, k) => {
+    f.tube("end" + k, k ? [[.04, 1.268, .285], [.064, 1.252, .281], [.0735, 1.23, .262], [.068, 1.205, .254]] : [[-.04, 1.268, .288], [-.064, 1.252, .3], [-.077, 1.23, .303], [-.0745, 1.204, .299]], t => .0195 - .003 * t, { ...rope, rings: 10, sides: 10 });
+    // Folded paper streamer: three leaves standing between front and side, joined behind by the folds.
+    const leaves = k ? [[[.087, 1.2215, .2667], [.1225, 1.183, .2392], [.0787, 1.136, .2867], [.0527, 1.169, .3027]], [[.1061, 1.141, .2647], [.1391, 1.1055, .2437], [.0956, 1.037, .2947], [.0683, 1.0675, .3117]], [[.1191, 1.0645, .2747], [.1529, 1.029, .2467], [.11, .961, .2967], [.073, .996, .3247]]]
+      : [[[-.0467, 1.1766, .3420], [-.072, 1.2175, .3140], [-.1196, 1.1746, .3020], [-.1001, 1.1335, .3280]], [[-.0558, 1.1015, .3580], [-.0793, 1.1395, .3280], [-.1313, 1.0745, .3140], [-.1118, 1.0425, .3440]], [[-.0584, 1.0282, .3690], [-.085, 1.0645, .3390], [-.1444, 1.0034, .3210], [-.1079, .9605, .3520]]];
+    const folds = k ? [[[.1125, 1.1735, .2475], [.1061, 1.139, .2597], [.0813, 1.0907, .2917], [.0636, 1.1102, .2987]], [[.121, 1.085, .2537], [.1191, 1.0645, .2697], [.0956, 1.02, .2877], [.0745, 1.0365, .3057]]]
+      : [[[-.085, 1.146, .3160], [-.0793, 1.137, .3200], [-.105, 1.09, .3080], [-.107, 1.118, .3080]], [[-.09, 1.074, .3260], [-.085, 1.062, .3300], [-.118, 1.022, .3200], [-.121, 1.045, .3160]]];
+    [...leaves, ...folds].forEach((q, n) => {
+      const c = q.map(a => new Vector3(...a)), back = n > 2;
+      f.grid(`paper${k}${n}`, 1, 1, (u, v, p) => p.copy(c[0]).lerp(c[1], u).lerp(new Vector3().copy(c[3]).lerp(c[2], u), v), { closed: false, flip: !k === false, thick: back ? .002 : .004, density: .9,
+        skin: p => { const s = clamp((1.215 - p.y) / .042, 0, 4.999), m = Math.floor(s); return [`tail${k}${m}`, 1 - (s - m), `tail${k}${m + 1}`, s - m + 1e-4]; }, paint: back ? { solid: 0xefe6de, shade: .2, hem: [0xa08f86, .07, .07] } : { front: 1, side: 0, shade: 0, inset: .003, only: ["pale", "silver"], base: [0xfdf8f2, 0xfdf8f2], hem: [0xa08f86, .055, .055] } });
+    });
+  });
+  f.ball("knot", [0, 1.279, .288], [.0545, .0525, .037], { ...rope, sides: 24, rows: 14 });
+  skirt(f, w);
+}
+
+function skirt(f, w) {
+  const drape = p => { const k = p.x > 0 ? 1 : 0, down = .62 * ease(1.12 - p.y, 0, .3), side = ease(abs(p.x), .0, .1) * .5 + .5; return ["hips", 1 - down, "leg" + k, down * side + 1e-5, "leg" + (1 - k), down * (1 - side) + 1e-5]; };
+  f.ring("kilt", [[1.02, 0, .16, .236, -.09, 2], [1.1, 0, .17, .24, -.09, 2], [1.16, 0, .18, .243, -.09, 2], [1.2, 0, .2, .25, -.088, 2], [1.24, 0, .216, .256, -.078, 2.2], [1.285, 0, .21, .262, -.075, 2.2]], { sides: 40, rings: 6, cap: false, skin: drape, density: 1.6, paint: { solid: 0xbd2f43, pleat: 84 } });
+  // Outer line of the side guards. g runs from the front edge over the side to the back edge.
+  const line = curve([[.74, .2085, .362, .219, -.15], [.78, .2025, .368, .218, -.148], [.8, .1995, .3805, .218, -.146], [.95, .169, .344, .212, -.123], [1.05, .146, .303, .21, -.105], [1.1, .1335, .281, .211, -.097], [1.15, .1225, .2595, .218, -.088], [1.2, .113, .2425, .228, -.076], [1.25, .103, .222, .234, -.062]]);
+  const side = (y, g, p, extra) => {
+    const [x0, x1, z0, z1] = line(y), s = power(sin(g), 1.4), c = power(cos(g), 1.4);
+    return p.set(x0 + (x1 - x0) * s + extra * s, y, (z0 + z1) / 2 + ((z0 - z1) / 2 + extra * .5) * c);
+  };
+  // Four tiers, each one lapping over the foot of the tier above. The ledges sit on the painted silver edges.
+  const ledge = [0, .321, .548, .773, 1], steps = [0, .01, .16, ...ledge.slice(1, 4).flatMap(e => [e - .02, e, e + .012, e + .11]), .985, 1];
+  const lift = v => { const n = ledge.findLastIndex((e, j) => j < 4 && v > e + 1e-4 || !j), t = (v - ledge[n]) / (ledge[n + 1] - ledge[n]); return .003 + .0095 * t; };
+  both((i, k) => {
+    const flip = i < 0, metal = { closed: false, flip, thick: rimmed(.011), kind: METAL, skin: drape, inner: { solid: INK } };
+    const low = g => mix(.732, .733, (1 - cos(g)) / 2) + .047 * sin(g), high = 1.264, ends = [0, .006, .015, .03, .05], rows = [...ends, ...Array.from({ length: 19 }, (_, j) => mix(.09, .91, j / 18)), ...ends.map(e => 1 - e).reverse()];
+    const corner = u => { const d = max(0, 1 - min(u, 1 - u) / .05); return .008 * (1 - Math.sqrt(1 - d * d)); };
+    f.grid("guardside" + k, rows, 10, (u, v, p) => { const g = u * PI; side(mix(low(g) + corner(u), high, v), g, p, .002); p.x *= i; p.z -= .017 * max(0, cos(g)) * (1 - ease(p.y, 1.12, 1.2)); }, { ...metal, paint: { tiles: [.055, .05, .027, 1.2, .05] } });
+    // Gilt frame: along the lower edge from the back, round the corner and up the front edge.
+    f.tube("guardpost" + k, [...[3, 2.6, 2.1, 1.6, 1.1, .7, .4, .15].map(g => { const p = side(low(g) + .0095, g, new Vector3(), .004); return [i * p.x, p.y, p.z - .017 * max(0, cos(g)) + .006 * cos(g)]; }), ...[.76, .8, .9, 1, 1.1, 1.18, 1.25].map(y => { const [x, , z] = line(min(y, 1.25)); return [i * (x + .001), y, z - .009 + .016 * ease(y, 1.1, 1.24)]; })], [.0098, .0098], { rings: 56, sides: 8, up: [0, 0, 1], kind: METAL, skin: drape, paint: GILT });
+    // Four-tier tasset.
+    const lowT = g => mix(.881, .885, (1 - cos(g)) / 2) + .058 * sin(g), highT = g => mix(1.18, 1.206, (1 - cos(g)) / 2) + .019 * sin(g), span = (u, v) => mix(mix(.25, .36, v), mix(2.74, 2.61, v), u);
+    f.grid("tasset" + k, 20, steps, (u, v, p) => { const g = span(u, v); side(mix(lowT(g) - .006, highT(g), v), g, p, (.016 + lift(v)) * (1 - .8 * ease(v, .86, 1))); p.x *= i; }, { ...metal, density: 1.15, paint: { copy: { of: "tassetback", cells: [0, 1, 2, 3, 4] } } });
+  });
+  // Red cloth behind the front tasset, folded back at both edges.
+  f.grid("lap", 10, 6, (u, v, p) => { const s = u * 2 - 1, y = mix(.868, 1.16, v), e = abs(s); return p.set(s * .124, y, mix(.317, .276, v) - .07 * s * s - .055 * ease(e, .8, 1)); }, { closed: false, thick: .004, skin: p => { const down = .5 * ease(1.1 - p.y, 0, .25), k = ease(p.x, -.1, .1); return ["hips", 1 - down, "leg1", down * k + 1e-5, "leg0", down * (1 - k) + 1e-5]; }, paint: { solid: 0x842234, shade: .8 } });
+  // Front and back tassets.
+  [[1, "front", curve([[.85, .1415, .333], [.95, .1355, .322], [1.05, .1255, .31], [1.17, .1145, .296]]), .859, 1.17], [-1, "back", curve([[.86, .1515, .192], [.95, .1465, .173], [1.05, .1385, .144], [1.19, .124, .105]]), .868, 1.187]].forEach(([d, name, shape, y0, y1]) => {
+    const plate = (y, u, p, extra) => { const [x, z] = shape(y), s = u * 2 - 1; return p.set(s * x, y, d * (z - (d > 0 ? .084 : .056) * s * s + extra)); };
+    const skin = p => { const down = .5 * ease(1.1 - p.y, 0, .25), k = ease(p.x, -.1, .1); return ["hips", 1 - down, "leg1", down * k + 1e-5, "leg0", down * (1 - k) + 1e-5]; };
+    f.grid("tasset" + name, 16, steps, (u, v, p) => plate(mix(y0 - .004 + .008 * abs(u * 2 - 1) ** 3, y1, v), u, p, lift(v)), { closed: false, flip: d < 0, thick: rimmed(.012), kind: METAL, skin, density: 1.1, paint: d < 0 ? { front: 0, side: 0, base: [DARK, DARK] } : { copy: { of: "tassetback", cells: [0, 1, 2, 3, 4] } }, inner: { solid: INK } });
+  });
+}
+
+// Straw cords over the instep, round the heel and from between the first toes: [height, angle in degrees] on the foot.
+const arch = line => [...line, ...line.slice(0, -1).reverse().map(([y, g]) => [y, 2 * line.at(-1)[1] - g])];
+const STRAW = {
+  instep: arch([[.036, 104], [.075, 96], [.107, 82], [.135, 62], [.152, 38], [.158, 0]]), heel: arch([[.036, 118], [.07, 125], [.094, 132.5], [.118, 143.5], [.135, 161], [.1425, 180]]),
+  cross: [[.155, 42], [.142, 66], [.128, 87], [.113, 105], [.101, 133]],
+  // The thong dips between the first two toes, so it is given as points of the left foot.
+  thong: [[.1135, .037, .1], [.114, .06, .135], [.1235, .086, .182], [.151, .1015, .199], [.178, .0935, .24], [.1945, .0755, .2705], [.211, .0925, .245], [.2477, .1, .197], [.274, .0885, .163], [.3, .0665, .108], [.305, .037, .078]], ankle: arch([[.156, 91], [.156, 112], [.157, 145], [.158, 180]]),
+};
+
+function legs(f, w) {
+  both((i, k) => {
+    f.ring("trouser" + k, [[.538, i * .183, .1, .068, -.05], [.552, i * .176, .123, .07, -.07], [.575, i * .174, .1445, .08, -.102], [.605, i * .1782, .1655, .104, -.128], [.625, i * .183, .173, .148, -.143], [.638, i * .1862, .1745, .196, -.147], [.65, i * .188, .175, .222, -.149], [.665, i * .188, .1735, .231, -.149], [.685, i * .1858, .1698, .234, -.146], [.72, i * .178, .166, .234, -.137], [.75, i * .171, .167, .2375, -.13], [.8, i * .168, .168, .243, -.118], [.86, i * .16, .16, .247, -.1], [.95, i * .14, .135, .234, -.09], [1.1, i * .11, .11, .205, -.08]],
+      { sides: 40, rings: 34, cap: false, skin: w.leg, shape: (g, p) => { const d = .004 * cos(g * 9 + p.y * 24) * ease(.76 - p.y, 0, .1) * ease(p.y, .55, .6); p.x += sin(g) * d; p.z += cos(g) * d + (abs(p.x) < .15 ? .14 : 1.05 * ease(p.y, .74, .8)) * (.15 - abs(p.x)) * max(0, cos(g)) * ease(p.y, .64, .75) - (.044 * ease(abs(p.x), .135, .19) * ease(p.y, .78, .86) + .034 * ease(abs(p.x), .17, .205) * ease(p.y, .705, .74) * (1 - ease(p.y, .78, .86))) * max(0, cos(g)); }, paint: { mirror: true, axis: .18, sharp: 8, only: ["red"], fill: CLOTHRED } });
+    f.ring("shin" + k, [[.165, i * .1915, .064, .13, -.052, 1.8, .004], [.175, i * .192, .066, .127, -.0525, 1.8, .004], [.196, i * .191, .0675, .118, -.046, 1.8, .004], [.21, i * .191, .063, .106, -.038, 1.8, .015], [.253, i * .191, .063, .101, -.036, 1.85, .012], [.266, i * .191, .069, .108, -.042, 1.85, .012], [.3, i * .1885, .0712, .1125, -.047, 1.85, .01], [.355, i * .187, .0833, .121, -.0595, 1.8, .004], [.4, i * .185, .0968, .1305, -.0745, 1.75, 0], [.446, i * .184, .1078, .1365, -.0815, 1.7, 0], [.49, i * .183, .1053, .138, -.077, 1.7, 0], [.508, i * .185, .099, .132, -.067, 1.7, 0], [.56, i * .185, .095, .13, -.064, 1.7, 0]],
+      { sides: 28, rings: 24, cap: "bottom", kind: METAL, skin: w.leg, paint: { axis: .19, sharp: 10, front: 30, back: 6, ...HIDE, near: 4 } });
+    f.ring("knee" + k, [[.5245, i * .1925, .03, .146, .03], [.532, i * .1925, .054, .158, .01], [.548, i * .1925, .073, .1755, 0], [.57, i * .1925, .0835, .19, 0], [.588, i * .1925, .0775, .194, 0], [.603, i * .1925, .066, .194, 0], [.616, i * .1925, .049, .191, 0], [.626, i * .1925, .03, .187, .02], [.632, i * .1925, .01, .18, .05]], { sides: 30, rings: 18, kind: METAL, skin: bone("shin" + k), paint: { ...HIDE, axis: .1925, front: 4, side: 1, hole: { side: [.07, .12, .54, .59], front: [[.122, .155, .54, .582], [.242, .276, .54, .582]] } } });
+    const gold = { kind: METAL, sides: 8, paint: GILT };
+    f.tube("kneerim" + k, [[-.0765, .53, .06], [-.0848, .555, .068], [-.0805, .586, .086], [-.067, .6065, .12], [-.047, .6205, .159], [-.024, .629, .184], [0, .632, .191], [.024, .629, .184], [.047, .6205, .159], [.067, .6065, .12], [.0805, .586, .086], [.0848, .555, .068], [.0765, .53, .06]].map(([x, y, z]) => [i * .1925 + x, y, z]), [.0102, .0126], { ...gold, up: [0, 0, 1], rings: 48, sides: 10, skin: bone("shin" + k) });
+    both((j, m) => f.ball(`stud${m}${k}`, [i * .1925 + j * .0685, .5605, .141], [.0058, .0058, .0052], { ...gold, rows: 6, skin: bone("shin" + k) }));
+    const bow = y => .1 * ease(y, .25, .4) - .16 * ease(y, .43, .51), heart = curve([[.17, .1915], [.253, .191], [.3, .1885], [.355, .187], [.4, .185], [.446, .184], [.49, .183], [.512, .185]]);
+    // Gilt edge of the greave: down both sides and round over the instep.
+    const calf = curve([[.17, .074, .134, -.052], [.2, .0705, .118, -.046], [.25, .069, .1085, -.0435], [.3, .0745, .1125, -.047], [.355, .087, .121, -.0595], [.4, .1005, .1305, -.0745], [.446, .1115, .1365, -.0815], [.49, .1095, .138, -.077], [.512, .104, .133, -.067]]), edge = (y, g) => { const [r, a, b] = calf(y), m = .031, out = i * g > 1.2; return [i * (out ? heart(y)[0] : .1905) + power(sin(g), 1.1) * (r - (out ? .0085 - .0045 * ease(y, .24, .32) : y > .2 && y < .27 ? .0055 : .003)), y, m + (cos(g) > 0 ? a - m : m - b) * power(cos(g), 1.1) + .001]; };
+    f.tube("greave" + k, [...[.512, .48, .44, .38, .32, .26, .215, .19].map(y => edge(y, i > 0 ? -1.0 : -1.42 - bow(y))), edge(.168, -.98), edge(.1745, -.5), edge(.181, 0), edge(.1745, .5), edge(.168, .98), ...[.19, .215, .26, .32, .38, .44, .48, .512].map(y => edge(y, i > 0 ? 1.42 + bow(y) : 1.0))], t => [mix(.005, .0068, ease(i > 0 ? t : 1 - t, .55, .68)), mix(.0108, .0076, ease(.17 - abs(t - .5), 0, .06))], { ...gold, sides: 8, rings: 64, up: [-.9, 0, .5], skin: w.leg, paint: { solid: GOLD, gilt: .88 } });
+    const cord = { skin: w.leg, up: [0, 1, 0], sides: 8, rings: 26, points: 14, paint: BRAID };
+    [[.5095, .1045, .1092, .0395], [.529, .1045, .1092, .0395]].forEach(([y, rx, rz, cz], n) => hoop(f, `kneecord${k}${n}`, a => [i * .1845 + sin(a) * rx * 1.02, y - .012 * cos(a), cz + cos(a) * rz], [.0091, .0074], cord));
+    [[.2225, .0662, .0762, .0385], [.241, .0662, .0762, .0385]].forEach(([y, rx, rz, cz], n) => hoop(f, `anklecord${k}${n}`, a => [i * .1915 + sin(a) * rx, y, cz + cos(a) * rz], [.0091, .0074], cord));
+    // Bare foot with five toes on a straw sandal.
+    const on = loft([[.034, .21, .094, .312, -.059, 2.3], [.045, .21, .0965, .32, -.062, 2.3], [.06, .21, .0955, .308, -.064, 2.2], [.075, .206, .0895, .28, -.0645, 2.1], [.09, .201, .0795, .247, -.0635], [.11, .1955, .0715, .204, -.059], [.13, .1935, .0675, .169, -.054], [.15, .193, .065, .147, -.048], [.163, .1925, .063, .128, -.045], [.175, .192, .06, .112, -.041]]);
+    const lie = (q, extra = 0) => { if (q.length > 2) return [q[0] * i, q[1], q[2]]; const p = on(q[0], q[1] / 180 * PI, new Vector3(), { extra }); return [p.x * i, p.y, p.z]; };
+    f.ring("foot" + k, [[.034, i * .21, .094, .262, -.059, 2.3], [.045, i * .21, .0965, .268, -.062, 2.3], [.06, i * .21, .0955, .27, -.064, 2.2], [.075, i * .206, .0895, .264, -.0645, 2.1], [.09, i * .201, .0795, .245, -.0635], [.11, i * .1955, .0715, .204, -.059], [.13, i * .1935, .0675, .169, -.054], [.15, i * .193, .065, .147, -.048], [.163, i * .1925, .063, .128, -.045], [.175, i * .192, .06, .112, -.041]],
+      { sides: 40, rings: 20, cap: false, kind: SKIN, skin: w.leg, paint: { axis: .2, side: .15, back: 1, sharp: 6, only: ["flesh", "red"], skip: ["gold", "straw"], near: 9, floor: { front: .066, side: .088, back: .042 }, base: [0xde5b49, 0xde5b49], shade: 1, strokes: Object.entries(STRAW).filter(([name]) => name !== "ankle").map(([, line]) => [0x7f2a24, [.0114], line.map(q => lie(q))]).concat([[.1945, .267], [.2272, .268], [.2545, .255], [.279, .24]].map(([x, z]) => [0x5a1a18, [.0065, .0065, .003], [[i * x, .036, z], [i * x, .058, z], [i * x, .076, z - .004]]])) } });
+    // [centre, half width, half height, tip] of the toes, big toe first.
+    [[.161, .0345, .0275, .3215], [.212, .0172, .0225, .3185], [.2405, .0152, .0212, .307], [.267, .0142, .02, .286], [.2925, .0162, .0185, .259]].forEach(([x, wide, tall, tip], n) => f.tube(`toe${n}${k}`, [[mix(x, .2, .12), .052, tip - .12], [x, .0575, tip - .065], [x, .052, tip - .03], [x, .0475, tip]].map(([a, y, z]) => [i * a, y, z]), t => { const q = t > .72 ? Math.sqrt(max(.02, 1 - ((t - .72) / .285) ** 2)) : 1; return [tall * q * (1 - .42 * ease(t, .45, .85)), wide * (.3 + .7 * q)]; },
+      { sides: 14, rings: 14, up: [0, 1, 0], fixed: true, kind: SKIN, skin: w.leg, density: 1.3, paint: { front: 4, side: n === 4 ? 1 : .02, axis: .21, sharp: 3, skip: ["gold", "straw"], near: 5, inset: .001, ceil: { front: .096 }, base: [0xde5b49, 0xde5b49], shade: 1, touch: [[n - 1, n + 1].map(m => `toe${m}${k}`), .0034, 0x7a2520] } }));
+    const straw = (name, line) => f.tube(name + k, line.map(q => lie(q, name === "ankle" ? -.004 : -.001)), name === "ankle" ? [.0098, .0076] : .0076, { rings: 30, sides: 8, up: [0, 1, 0], skin: w.leg, paint: { solid: 0xdabb80, shade: 1, gloss: .12 } });
+    for (const [name, line] of Object.entries(STRAW)) straw(name, line);
+    const sole = [[.001, i * .21, .098, .321, -.062, 2.4], [.0065, i * .21, .1045, .3315, -.0725, 2.4], [.018, i * .21, .1075, .3365, -.0775, 2.4], [.0305, i * .21, .1045, .3315, -.0725, 2.4], [.037, i * .21, .098, .322, -.063, 2.4]], rim = loft(sole), broad = p => { p.x -= Math.sign(p.x) * .17 * max(0, .21 - abs(p.x)) * ease(p.z, .18, .28); return p; };
+    f.ring("sandal" + k, sole, { sides: 36, rings: 8, skin: bone("foot" + k), shape: (g, p) => broad(p), paint: { mirror: true, axis: .21, skip: ["flesh", "red"], near: 5, base: [0xe2b87c, 0xe2b87c], strokes: [.0355, .0025].map(y => [0x7d5128, [.0034], Array.from({ length: 49 }, (_, n) => broad(rim(y, n / 24 * PI, new Vector3())).toArray())]) } });
+  });
+}
+
+export const body = [head, torso, waist, legs];

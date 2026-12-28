@@ -1,20 +1,20 @@
 import * as T from "three";
-import { atlas } from "../atlas.js";
 import { skeleton } from "../rig.js";
-import { heroInk, heroSurface } from "../surface.js";
-import { books, forge } from "./forge.js";
+import { heroSurface } from "../surface.js";
+import { forge, gearOf } from "./forge.js";
 
 const cache = new Map();
 const waiting = new Map();
 let worker;
 
-function receive({ data: { heroId, attributes, index } }) {
-  if (!cache.has(heroId)) {
+function receive({ data: { heroId, key, attributes, index } }) {
+  if (!cache.has(key)) {
     const g = new T.BufferGeometry();
     for (const [name, array, size] of attributes) g.setAttribute(name, new T.BufferAttribute(array, size));
-    cache.set(heroId, g.setIndex(new T.BufferAttribute(index, 1)));
+    cache.set(key, g.setIndex(new T.BufferAttribute(index, 1)));
   }
-  waiting.get(heroId).done();
+  // The gear follows the figure.
+  if (key !== heroId) waiting.get(heroId).done();
 }
 
 // Without a working worker every request resolves at once and geometry() below builds the figure in place.
@@ -24,13 +24,34 @@ function giveUp() {
   for (const job of waiting.values()) job.done();
 }
 
-// Build a figure off the main thread.
+// The painted sheet of a figure or its gear; it stays plain grey until the picture arrives.
+const outfits = new Map();
+export function outfit(key) {
+  if (!outfits.has(key)) {
+    const map = new T.DataTexture(new Uint8Array([150, 146, 158, 255]), 1, 1);
+    map.colorSpace = T.SRGBColorSpace;
+    map.needsUpdate = true;
+    outfits.set(key, heroSurface(map));
+  }
+  return outfits.get(key);
+}
+
+async function paint(key) {
+  const map = new T.Texture(await new T.ImageBitmapLoader().loadAsync(`/avatars/${key}.webp`));
+  map.flipY = false;
+  map.colorSpace = T.SRGBColorSpace;
+  map.anisotropy = 4;
+  map.needsUpdate = true;
+  outfit(key).map = map;
+}
+
+// Build a figure off the main thread and fetch its paint.
 export function prepareHero(heroId) {
   if (!waiting.has(heroId)) {
     let done;
-    waiting.set(heroId, { ready: new Promise(resolve => { done = resolve; }), done });
-    // A stalled download must not hold the game.
-    setTimeout(done, 8000);
+    const built = new Promise(resolve => { done = resolve; });
+    const painted = Promise.all([heroId, gearOf(heroId)].map(paint)).catch(e => console.info("Figure stays unpainted", e.name));
+    waiting.set(heroId, { ready: Promise.race([Promise.all([built, painted]), new Promise(resolve => setTimeout(resolve, 8000))]), done });
     try {
       if (worker === undefined) {
         worker = new Worker("/forge.js");
@@ -46,31 +67,24 @@ export function prepareHero(heroId) {
   return waiting.get(heroId).ready;
 }
 
-function geometry(heroId) {
-  if (!cache.has(heroId)) cache.set(heroId, forge(heroId));
-  return cache.get(heroId);
+function geometry(key) {
+  if (!cache.has(key)) cache.set(key, forge(key));
+  return cache.get(key);
 }
 
-function dress(rig, material) {
-  const mesh = new T.SkinnedMesh(geometry(rig.heroId), material);
-  mesh.frustumCulled = false;
-  mesh.bind(rig.frame, new T.Matrix4());
-  rig.root.add(mesh);
-  return mesh;
-}
-
-export function heroRig(heroId) {
+function dress(heroId, material) {
   const rig = skeleton(heroId);
-  dress(rig, heroSurface(heroId, () => atlas(books[heroId].paint)));
-  dress(rig, heroInk);
+  for (const key of [heroId, gearOf(heroId)]) {
+    const mesh = new T.SkinnedMesh(geometry(key), material ?? outfit(key));
+    mesh.frustumCulled = false;
+    mesh.bind(rig.frame, new T.Matrix4());
+    rig.root.add(mesh);
+  }
   return rig;
 }
 
-export function heroGhost(heroId, material) {
-  const rig = skeleton(heroId);
-  dress(rig, material);
-  return rig;
-}
+export const heroRig = heroId => dress(heroId);
+export const heroGhost = dress;
 
 export function copyHeroPose(from, to) {
   to.root.position.copy(from.root.position);

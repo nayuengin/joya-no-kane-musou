@@ -256,8 +256,8 @@ function swordTrail(scene) {
     if (active[0]?.age !== m.age) {
       const slot = active.length < 10 ? pool[active.length] : active.pop();
       slot.age = m.age;
-      slot.base.set(0, .04, .17).applyMatrix4(blade.matrixWorld);
-      slot.tip.set(0, .04, LENGTH[b.heroId][0]).applyMatrix4(blade.matrixWorld);
+      slot.base.set(0, 0, .17).applyMatrix4(blade.matrixWorld);
+      slot.tip.set(0, 0, LENGTH[b.heroId][0]).applyMatrix4(blade.matrixWorld);
       active.unshift(slot);
     }
     const steps = (active.length - 1) * subdivisions;
@@ -826,7 +826,7 @@ export function effects(scene, glow, instances, imprint, reduced, floorShadow) {
       blade.updateWorldMatrix(true, false);
       const auraCol = b.boost ? (b.heroId === "oni" ? 0xff7b28 : b.heroId === "tengu" ? 0x45f8c7 : 0xff799f) : heroDef.flareTint;
       for (let j = 0; j < 6; j++) {
-        swordTip.set(0, .03, .2 + j * .2 * (LENGTH[b.heroId][0] - .2)).applyMatrix4(blade.matrixWorld);
+        swordTip.set(0, 0, .2 + j * .2 * (LENGTH[b.heroId][0] - .2)).applyMatrix4(blade.matrixWorld);
         face(halos, camera, swordTip.x, swordTip.y, swordTip.z, .31, .1, auraCol);
       }
       face(stars, camera, swordTip.x, swordTip.y, swordTip.z, .31, t * 4, b.boost ? 0xaaffd0 : 0xeaffff);
