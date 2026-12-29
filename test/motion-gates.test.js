@@ -6,6 +6,7 @@ import { Battle } from "../src/battle.js";
 import { heroRig } from "../src/avatars/index.js";
 import { model } from "../src/avatars/forge.js";
 import { pose } from "../src/motion.js";
+import { PALM } from "../src/rig.js";
 
 const DT = 1 / 60, RAD = 180 / Math.PI, Z = new T.Vector3(0, 0, 1);
 const FOOT_PARTS = {
@@ -307,4 +308,148 @@ test("spin and flurry finishers face the target within 30 deg on every hit frame
       assert.ok(hitsSeen > 0, `${id} ${mv} recorded no hit frames`);
     }
   }
+});
+
+test("kitsune maintains two-handed kenjutsu grip across idle and core slashes", () => {
+  const rig = heroRig("kitsune"), sz = rig.anatomy.hand / .178;
+  const checkTwoHanded = (label) => {
+    rig.root.updateMatrixWorld(true);
+    assert.ok(rig.hold > .95, `kitsune ${label}: expected two-handed hold > 0.95, got ${rig.hold.toFixed(2)}`);
+    const palm = rig.limbs[1].wrist.localToWorld(new T.Vector3(-PALM[0] * sz, -PALM[1] * sz, .004));
+    const local = rig.blade.worldToLocal(palm);
+    const radial = Math.hypot(local.x, local.y);
+    assert.ok(radial <= .05, `kitsune ${label}: left palm ${(radial * 100).toFixed(1)} cm off tsuka axis (> 5 cm)`);
+    assert.ok(local.z >= -.15 && local.z <= .07, `kitsune ${label}: left palm z=${(local.z * 100).toFixed(1)} cm outside tsuka bounds`);
+  };
+  const b0 = Object.assign(new Battle("kitsune"), { enemies: [], next: Infinity, facing: 0 });
+  rig.root.rotation.y = 0; rig.shown = null;
+  pose(rig, b0, DT);
+  checkTwoHanded("idle");
+  for (const mv of ["l1", "l2", "l3", "hh", "llh", "ult"]) {
+    const b = Object.assign(new Battle("kitsune"), { enemies: [], next: Infinity, facing: 0, energy: 100 });
+    rig.root.rotation.y = 0; rig.shown = null;
+    pose(rig, b, DT);
+    b.attack(mv);
+    let hitChecked = false;
+    for (let f = 1; f <= 65; f++) {
+      b.events.length = 0; b.update(DT, {});
+      const isHit = b.events.some(e => e.type === "slash") || (mv === "ult" && b.move && b.move.age >= b.move.windup);
+      pose(rig, b, DT);
+      if (isHit) { checkTwoHanded(`${mv} f${f}`); hitChecked = true; break; }
+    }
+    assert.ok(hitChecked, `kitsune ${mv}: no hit frame observed`);
+  }
+});
+
+test("tengu wields right kodachi forward-grip and left kodachi reverse-grip cleanly", () => {
+  const rig = heroRig("tengu"), Y = new T.Vector3(0, 1, 0);
+  const b = Object.assign(new Battle("tengu"), { enemies: [], next: Infinity, facing: 0, energy: 100 });
+  const verifyDualGrip = (label) => {
+    rig.root.updateMatrixWorld(true);
+    assert.ok(Math.abs(rig.blade.rotation.y) < 1e-6, `tengu ${label}: right blade should stay forward-grip`);
+    assert.ok(Math.abs(rig.blade2.rotation.y - Math.PI) < 1e-6, `tengu ${label}: left blade should stay reverse-grip (PI)`);
+    const qBlade0 = rig.blade.getWorldQuaternion(new T.Quaternion());
+    const qSword0 = rig.sword.getWorldQuaternion(new T.Quaternion());
+    const qBlade1 = rig.blade2.getWorldQuaternion(new T.Quaternion());
+    const qSword1 = rig.sword2.getWorldQuaternion(new T.Quaternion());
+    const zR = Z.clone().applyQuaternion(qBlade0), zS0 = Z.clone().applyQuaternion(qSword0);
+    const zL = Z.clone().applyQuaternion(qBlade1), zS1 = Z.clone().applyQuaternion(qSword1);
+    const yL = Y.clone().applyQuaternion(qBlade1), yS1 = Y.clone().applyQuaternion(qSword1);
+    assert.ok(zR.dot(zS0) > .99, `tengu ${label}: right blade misaligned with forward wrist`);
+    assert.ok(zL.dot(zS1) < -.99, `tengu ${label}: left blade must oppose wrist +Z for reverse grip`);
+    assert.ok(yL.dot(yS1) > .99, `tengu ${label}: left blade spine (+Y) must align with wrist back (+Y) in reverse grip`);
+  };
+  rig.root.rotation.y = 0; rig.shown = null;
+  pose(rig, b, DT);
+  verifyDualGrip("idle");
+  pose(rig, b, DT, 1.92, null);
+  verifyDualGrip("victory");
+  rig.shown = null; pose(rig, b, DT); b.attack("l2");
+  for (let f = 1; f <= 20; f++) { b.update(DT, {}); pose(rig, b, DT); }
+  verifyDualGrip("l2");
+});
+
+test("miko keeps idle hands separated without wrist clipping and grips near white wrap on swings", () => {
+  const rig = heroRig("miko"), sz = rig.anatomy.hand / .178;
+  for (const [label, finale] of [["idle", 0], ["victory", 1.92]]) {
+    const b = Object.assign(new Battle("miko"), { enemies: [], next: Infinity, facing: 0 });
+    rig.root.rotation.y = 0; rig.shown = null;
+    pose(rig, b, DT, finale);
+    rig.root.updateMatrixWorld(true);
+    const w0 = rig.limbs[0].wrist.getWorldPosition(new T.Vector3());
+    const w1 = rig.limbs[1].wrist.getWorldPosition(new T.Vector3());
+    const sep = w0.distanceTo(w1);
+    assert.ok(sep >= .12, `miko ${label}: wrists too close (${(sep * 100).toFixed(1)} cm < 12 cm)`);
+  }
+  for (const mv of ["l1", "l2"]) {
+    const b = Object.assign(new Battle("miko"), { enemies: [], next: Infinity, facing: 0, energy: 100 });
+    rig.root.rotation.y = 0; rig.shown = null; pose(rig, b, DT); b.attack(mv);
+    let hitChecked = false;
+    for (let f = 1; f <= 30; f++) {
+      b.events.length = 0; b.update(DT, {});
+      const isHit = b.events.some(e => e.type === "slash");
+      pose(rig, b, DT);
+      if (isHit) {
+        rig.root.updateMatrixWorld(true);
+        const palm = rig.limbs[0].wrist.localToWorld(new T.Vector3(PALM[0] * sz, -PALM[1] * sz, .004));
+        const local = rig.blade.worldToLocal(palm);
+        assert.ok(local.z >= -.34 && local.z <= .24, `miko ${mv} hit: right palm z=${(local.z * 100).toFixed(1)} cm outside white-wrap range`);
+        hitChecked = true;
+        break;
+      }
+    }
+    assert.ok(hitChecked, `miko ${mv}: no hit frame observed`);
+  }
+});
+
+test("oni commits two hands on heavy strikes and drives hh slam low toward floor", () => {
+  const rig = heroRig("oni"), [, gear] = rig.root.children.filter(o => o.isSkinnedMesh);
+  for (const mv of ["l1", "l2", "hh", "llh", "ult"]) {
+    const b = Object.assign(new Battle("oni"), { enemies: [], next: Infinity, facing: 0, energy: 100 });
+    rig.root.rotation.y = 0; rig.shown = null; pose(rig, b, DT); b.attack(mv);
+    let hitHold = null, hitYCm = null, minYCm = Infinity;
+    for (let f = 1; f <= 65; f++) {
+      b.events.length = 0; b.update(DT, {});
+      const isHit = b.events.some(e => e.type === "slash") || (mv === "ult" && b.move && b.move.age >= b.move.windup);
+      pose(rig, b, DT); rig.root.updateMatrixWorld(true);
+      if (mv === "hh") {
+        const yCm = minWeaponMeshY(rig, gear, `oni hh f${f}`) * 100;
+        minYCm = Math.min(minYCm, yCm);
+        if (isHit) hitYCm = yCm;
+      }
+      if (isHit) { hitHold = rig.hold; if (mv !== "hh") break; }
+    }
+    assert.ok(hitHold !== null && hitHold >= .85, `oni ${mv} impact: expected two-handed hold >= 0.85, got ${hitHold}`);
+    if (mv === "hh") {
+      assert.ok(hitYCm !== null && hitYCm >= -.5 && hitYCm <= 25, `oni hh impact height ${hitYCm?.toFixed(1)} cm not in -0.5..25 cm`);
+      assert.ok(minYCm >= -.5 && minYCm <= 22, `oni hh min height ${minYCm.toFixed(1)} cm not in -0.5..22 cm`);
+    }
+  }
+});
+
+test("run-transition steadyRun threshold uses elapsed seconds rather than frame count across 30/60/120 fps", () => {
+  const sampleAt = (fps) => {
+    const step = 1 / fps;
+    const rig = heroRig("kitsune"), b = Object.assign(new Battle("kitsune"), { enemies: [], next: Infinity, facing: 0, z: -12, running: 0 });
+    rig.root.rotation.y = 0; rig.shown = null;
+    pose(rig, b, step);
+    b.running = 1;
+    let atEarly = null, atAfter = null;
+    const totalSteps = Math.round(fps * .20);
+    for (let i = 1; i <= totalSteps; i++) {
+      b.elapsed += step;
+      b.stride += step * 14;
+      pose(rig, b, step);
+      if (atEarly === null && i * step >= .066 - 1e-6) atEarly = rig.runTime;
+      if (atAfter === null && i * step >= .133 - 1e-6) atAfter = rig.runTime;
+    }
+    return { atEarly, atAfter, runTime: rig.runTime };
+  };
+  const r30 = sampleAt(30), r60 = sampleAt(60), r120 = sampleAt(120);
+  for (const [label, r] of [["30fps", r30], ["60fps", r60], ["120fps", r120]]) {
+    assert.ok(r.atEarly < .10, `${label}: expected runTime < 0.10s at 0.067s (even if >= 6 frames at 120fps), got ${r.atEarly}`);
+    assert.ok(r.atAfter >= .10, `${label}: expected runTime >= 0.10s at 0.133s (even if < 6 frames at 30fps), got ${r.atAfter}`);
+  }
+  assert.ok(Math.abs(r30.runTime - r60.runTime) < .01 && Math.abs(r120.runTime - r60.runTime) < .01,
+    `runTime diverged across frame rates: 30fps=${r30.runTime.toFixed(4)} 60fps=${r60.runTime.toFixed(4)} 120fps=${r120.runTime.toFixed(4)}`);
 });

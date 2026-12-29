@@ -48,36 +48,36 @@ function asymBreath(t, period) {
 }
 
 const GUARD = {
-  // Right foot drawn back, blade poised low without breaking the wrist.
-  kitsune: plan({ hips: [0, -.055, -.01], turn: [.02, -.42, 0], bend: [.09, .1, 0], look: [.02, 0, 0], R: [-.14, -.63, .35], r: [-.42, -.16, .22], L: [-.16, -.67, .57], l: [.35, -.1, 0], curl: .52,
-    F: [.13, 0, -.23, .62, 0], G: [.11, 0, .19, .12, 0] }),
-  // Broad base, club on the shoulder (G1-G7 preserved). Left arm hangs naturally outside ribs without forward-elbow flip.
-  oni: plan({ hips: [0, -.07, 0], turn: [.02, -.22, -.035], bend: [.08, .1, .096], look: [.05, 0, 0], R: [-.09, -.2, .8], r: [-2.9, .72, 3.16], L: [-.10, -.70, .26], l: [.5, -.05, 0], curl: .8, slip: .075,
-    F: [.27, 0, -.17, .55, 0], G: [.27, 0, .16, .35, 0] }),
-  // Low and light, both blades poised cleanly in closed fists.
-  tengu: plan({ hips: [0, -.085, .01], turn: [.1, -.3, 0], bend: [.17, .1, 0], look: [.0, 0, 0], R: [-.34, -.54, .34], r: [-.42, -.16, .2], L: [-.30, -.50, .42], l: [-.36, -.12, .2], curl: 1,
-    F: [.13, 0, -.21, .5, 0], G: [.11, 0, .2, .15, 0] }),
-  // Upright, staff planted cleanly on the ground beside her (G8 preserved).
-  miko: plan({ hips: [0, -.022, 0], turn: [0, -.06, 0], bend: [.02, 0, 0], look: [.02, 0, 0], R: [-.3, -.615, .5], r: [0, 1.53, 0], L: [.52, -.48, .45], l: [.3, .08, 0], curl: .26, slip: -.16,
-    F: [.075, 0, -.03, .16, 0], G: [.075, 0, .03, .12, 0] }),
+  // Grounded hanmi swordsman stance: wide planted feet, bent knees, two-handed chudan-no-kamae ready to cut.
+  kitsune: plan({ hips: [0, -.12, -.01], turn: [.05, -.46, 0], bend: [.11, .16, 0], look: [.02, .02, 0], R: [.08, -.28, .64], r: [.10, .20, .14], L: [.18, -.36, .52], l: [.25, -.08, 0], hold: 1, curl: 1, slip: -.022,
+    F: [.20, 0, -.30, .66, 0], G: [.18, 0, .28, .14, 0] }),
+  // Broad sumo-guardian base, club on right pauldron (keeps clearance.test.js G1-G7), left fist braced outside hip.
+  oni: plan({ hips: [0, -.095, 0], turn: [.02, -.22, -.035], bend: [.08, .1, .096], look: [.05, 0, 0], R: [-.09, -.2, .8], r: [-2.9, .72, 3.16], L: [-.20, -.64, .30], l: [.45, -.08, 0], curl: .95, slip: .075,
+    F: [.30, 0, -.18, .58, 0], G: [.30, 0, .18, .40, 0] }),
+  // Low predatory Karasu-Tengu crouch: wide geta footing, right blade forward-grip low, left blade reverse-grip swept back.
+  tengu: plan({ hips: [0, -.195, .02], turn: [.15, -.34, 0], bend: [.24, .20, 0], look: [-.12, .04, 0], R: [-.24, -.40, .56], r: [.22, -.06, .26], L: [-.50, -.14, .20], l: [-1.85, -.24, .22], curl: 1, slip: .028,
+    F: [.27, 0, -.24, .58, 0], G: [.25, 0, .24, .26, 0] }),
+  // Dignified Kagura shrine-maiden contrapposto: staff planted cleanly on floor (G8/B1), left hand raised in spell-guiding mudra.
+  miko: plan({ hips: [0, -.035, 0], turn: [0, -.16, 0], bend: [.02, .10, .02], look: [.01, .04, .02], R: [-.34, -.60, .48], r: [0, 1.53, 0], L: [.12, -.24, .48], l: [.42, .22, 0], curl: .10, slip: -.16,
+    F: [.085, 0, -.06, .22, 0], G: [.085, 0, .06, .14, 0] }),
 };
 
 // Each runs differently. cycle: metres per two steps, reach: how long a sole stays down in leg lengths, lift and kick: the swinging foot,
 // sway: hips and shoulders twisting against each other, bob: metres of rise and fall, wide: feet apart in metres, brake: fore-aft braking-to-propulsion hip spring.
 const RUN = {
   // Low sprint of a swordsman, blade trailing cleanly (~285 spm).
-  kitsune: { lean: .38, R: [-.32, -.52, -.24], r: [-2.58, .08, .22], pump: .46, cycle: 2.78, reach: .90, lift: .22, kick: .62, sway: 1.0, bob: .014, low: .096, wide: .068, brake: .030 },
+  kitsune: { lean: .38, R: [-.34, -.46, -.18], r: [-2.42, .06, .34], pump: .46, cycle: 2.78, reach: .90, lift: .22, kick: .62, sway: 1.0, bob: .014, low: .096, wide: .068, brake: .030 },
   // Heavy tread: upright, rolling from side to side, shortest flight (~257 spm).
   oni: { lean: .2, R: [-.3, .1, .6], r: [-2.8, .85, 3.1], pump: .42, cycle: 2.68, reach: .88, lift: .17, kick: .36, sway: 1.35, bob: .016, low: .102, wide: .15, brake: .030 },
-  // Long gliding bounds, arms swept back like wings (~280 spm).
-  tengu: { lean: .56, R: [-.42, -.48, -.24], r: [-2.50, .16, .16], L: [-.42, -.48, -.24], l: [-2.50, .16, .16], pump: 0, cycle: 3.32, reach: .97, lift: .25, kick: .68, sway: .6, bob: .012, low: .114, wide: .055, brake: .032 },
+  // Long gliding bounds, arms swept back like wings (~280 spm), left blade reverse-gripped cleanly backward.
+  tengu: { lean: .56, R: [-.44, -.44, -.22], r: [-2.46, .14, .18], L: [-.46, -.40, -.20], l: [-2.52, .10, .16], pump: 0, cycle: 3.32, reach: .97, lift: .25, kick: .68, sway: .6, bob: .012, low: .114, wide: .055, brake: .032 },
   // Quick graceful steps under a long skirt, staff held still (~320 spm, fastest cadence of the 4).
   miko: { lean: .15, R: [-.42, -.46, .44], r: [.45, 1.2, 0], pump: .16, cycle: 2.34, reach: .78, lift: .11, kick: .24, sway: .5, bob: .011, low: .088, wide: .06, brake: .024 },
 };
 
 // A lunge moves her feet like a run, but the staff is already tipping into the cut.
 const MIKO_STEP = { ...RUN.miko, R: [-.34, -.46, .42], r: [.22, .82, 0] };
-const READY = { ...GUARD, miko: plan({ L: [.3, -.55, .5] }, GUARD.miko) };
+const READY = { ...GUARD, miko: plan({ L: [.16, -.34, .48] }, GUARD.miko) };
 
 const LUNGE = { F: [.13, 0, .4, .12, 0], G: [.15, 0, -.4, .6, .3] };
 // A quick light blow takes a short step, a crushing one the longest.
@@ -163,11 +163,11 @@ const CUTS = {
     { hips: [0, -.2, .05], turn: [.1, .05, 0], bend: [.18, .1, 0], R: [.1, -.05, .92], r: [0, .05, 1.5], L: [-.74, -.1, .1], F: [.17, .01, .3, .2, .1], G: [.17, 0, -.26, .5, .2] },
     { hips: [.02, -.4, .04], turn: [.16, .3, 0], bend: [.4, .4, -.1], R: [.3, -.62, .6], r: [1.5, -.06, 1.5], L: [-.7, .25, -.3], F: [.15, 0, .3, .15, 0], G: [.15, 0, -.42, .5, .85] },
   ],
-  // Everything gathered at the breast bursts open to both sides.
+  // Graceful asymmetric Kagura ritual bloom: gathered prayer -> sweeping diagonal staff raise + graceful open left arc.
   bloom: [
-    { hips: [0, -.13, -.02], turn: [.1, -.1, 0], bend: [.42, -.1, 0], look: [.2, 0, 0], R: [.1, -.3, .56], r: [.1, 1.35, 0], L: [.5, -.2, .5], l: [1, .1, 0], curl: .3, F: [.1, 0, -.1, .4, 0], G: [.1, 0, .1, .1, 0] },
-    { hips: [0, -.05, .05], turn: [-.02, 0, 0], bend: [-.16, 0, 0], look: [-.12, 0, 0], R: [-.72, .16, .42], r: [-.5, 1.12, 0], L: [-.78, .16, .42], l: [-1.2, -.3, 0], curl: 0, F: [.13, 0, -.24, .5, .1], G: [.13, 0, .24, .1, 0] },
-    { hips: [0, -.06, .04], turn: [-.02, 0, 0], bend: [-.12, 0, 0], look: [-.08, 0, 0], R: [-.8, -.02, .24], r: [-.7, 1.02, 0], L: [-.88, -.02, .24], l: [-1.2, -.2, 0], curl: 0, F: [.13, 0, -.24, .5, .1], G: [.13, 0, .24, .1, 0] },
+    { hips: [0, -.12, -.02], turn: [.08, -.16, 0], bend: [.30, -.18, 0], look: [.14, 0, 0], R: [-.10, -.30, .54], r: [.08, 1.38, 0], L: [.34, -.16, .52], l: [.65, .15, 0], curl: .15, F: [.10, 0, -.10, .35, 0], G: [.10, 0, .10, .15, 0] },
+    { hips: [0, -.05, .04], turn: [-.04, -.20, 0], bend: [-.12, .26, -.04], look: [-.08, .08, .06], R: [-.44, .28, .48], r: [-.34, 1.22, 0], L: [-.48, .08, .66], l: [-.65, -.12, 0], curl: .04, F: [.12, 0, -.20, .42, .08], G: [.12, 0, .22, .12, 0] },
+    { hips: [0, -.06, .04], turn: [-.02, -.22, 0], bend: [-.08, .28, -.03], look: [-.06, .10, .06], R: [-.50, .20, .42], r: [-.44, 1.16, 0], L: [-.56, .04, .58], l: [-.72, -.10, 0], curl: .04, F: [.12, 0, -.20, .42, .08], G: [.12, 0, .22, .12, 0] },
   ],
   // Leaning away, the free arm sweeps out from the far shoulder.
   fling: [
@@ -205,17 +205,17 @@ const CUTS = {
     { hips: [0, -.02, 0], turn: [0, 0, 0], bend: [-.08, 0, 0], look: [-.1, 0, 0], R: [.3, .06, .62], r: [0, 1.5, 0], hold: .9, F: [.09, 0, -.05, .2, 0], G: [.09, 0, .05, .15, 0] },
     { hips: [0, -.02, 0], turn: [0, 0, 0], bend: [-.08, 0, 0], look: [-.12, 0, 0], R: [.3, .02, .62], r: [0, 1.5, 0], hold: .9, F: [.09, 0, -.05, .2, 0], G: [.09, 0, .05, .15, 0] },
   ],
-  // Staff lifted, then struck on the ground.
+  // Staff lifted high, then struck decisively onto the ground to ring the golden rings.
   plant: [
-    { hips: [0, .0, -.04], turn: [-.02, -.25, 0], bend: [-.1, -.15, 0], look: [.0, 0, 0], R: [-.05, .3, .6], r: [.05, 1.45, 0], L: [.1, -.2, .6], curl: 0, F: [.1, 0, -.14, .4, 0], G: [.1, .05, .08, .1, 0] },
-    { hips: [0, -.17, .06], turn: [.08, .08, 0], bend: [.2, .1, 0], look: [.04, 0, 0], R: [-.05, -.2, .72], r: [0, 1.4, 0], L: [-.6, .1, .45], curl: 0, F: [.13, 0, -.28, .5, .2], G: [.13, 0, .26, .1, 0] },
-    { hips: [0, -.16, .06], turn: [.08, .1, 0], bend: [.18, .12, 0], look: [.02, 0, 0], R: [-.05, -.18, .72], r: [0, 1.42, 0], L: [-.72, .12, .2], curl: 0, F: [.13, 0, -.28, .5, .2], G: [.13, 0, .26, .1, 0] },
+    { hips: [0, .02, -.04], turn: [-.04, -.26, 0], bend: [-.12, -.16, 0], look: [-.04, 0, 0], R: [-.20, .44, .52], r: [-.04, 1.48, 0], L: [.16, -.10, .54], l: [.35, .20, 0], curl: .08, F: [.10, 0, -.12, .35, 0], G: [.10, .06, .10, .12, 0] },
+    { hips: [0, -.16, .06], turn: [.08, .12, 0], bend: [.18, .14, 0], look: [.04, 0, 0], R: [-.26, -.36, .66], r: [0, 1.46, 0], L: [-.52, .04, .56], l: [-.55, -.15, 0], curl: .04, F: [.12, 0, -.24, .44, .16], G: [.12, 0, .24, .12, 0] },
+    { hips: [0, -.15, .06], turn: [.08, .14, 0], bend: [.16, .16, 0], look: [.02, 0, 0], R: [-.26, -.34, .66], r: [0, 1.48, 0], L: [-.62, .06, .38], l: [-.68, -.12, 0], curl: .04, F: [.12, 0, -.24, .44, .16], G: [.12, 0, .24, .12, 0] },
   ],
-  // Two-handed earth-shattering club slam: high load -> club head drives cleanly onto the floor -> grounded hold.
+  // Two-handed earth-shattering club slam: sumo-stomp high hoist -> club head drives cleanly onto the floor -> grounded hold.
   quakeSlam: [
-    { hips: [0, -.02, -.12], turn: [-.1, -.18, 0], bend: [-.28, -.16, 0], look: [-.06, 0, 0], R: [-.18, .66, .30], r: [-.22, 1.75, .15], hold: 1, F: [.25, .08, -.16, .5, 0], G: [.25, 0, .14, .45, 0] },
-    { hips: [0, -.26, .12], turn: [.18, .04, 0], bend: [.42, .06, 0], look: [.08, 0, 0], R: [.26, -.28, .86], r: [.04, -.69, .25], hold: 1, F: [.28, 0, .24, .52, 0], G: [.28, 0, -.20, .55, .22] },
-    { hips: [0, -.29, .12], turn: [.20, .06, 0], bend: [.46, .08, 0], look: [.10, 0, 0], R: [.28, -.32, .84], r: [.06, -.72, .25], hold: 1, F: [.28, 0, .24, .52, 0], G: [.28, 0, -.20, .55, .24] },
+    { hips: [0, -.02, -.12], turn: [-.10, -.18, 0], bend: [-.28, -.16, 0], look: [-.08, 0, 0], R: [-.16, .66, .30], r: [-.20, 1.48, .15], hold: 1, F: [.26, .24, -.12, .52, -.05], G: [.26, 0, .14, .48, 0] },
+    { hips: [0, -.27, .12], turn: [.19, .04, 0], bend: [.44, .06, 0], look: [.08, 0, 0], R: [.26, -.28, .86], r: [.04, -.72, .25], hold: 1, F: [.32, 0, .24, .55, 0], G: [.32, 0, -.20, .58, .22] },
+    { hips: [0, -.29, .12], turn: [.21, .06, 0], bend: [.48, .08, 0], look: [.10, 0, 0], R: [.28, -.30, .84], r: [.06, -.72, .25], hold: 1, F: [.32, 0, .24, .55, 0], G: [.32, 0, -.20, .58, .24] },
   ],
 };
 const STYLE = {
@@ -247,33 +247,51 @@ for (const id in GUARD) {
   for (const name in CUTS) keys[id][name] = CUTS[name].map((k, phase) => {
     const p = plan({ look: [0, 0, 0], hold: 0, ...k }, READY[id]);
     if (id === "oni") {
-      // The club needs both hands and a wider base.
-      // Drawn back past the right shoulder the grip is out of the left hand's reach: it joins on the way down.
-      if (!["cast", "heavy"].includes(name)) p[AT.hold] = name === "right" && phase === 0 ? .4 : 1;
-      if (name === "right" && phase === 2) p[AT.R + 2] = .7;
-      if (name !== "cast") p[AT.slip] = -.06;
-      p[AT.F] += .07; p[AT.G] += .07; p[AT.hips + 1] -= .02;
+      // Heavy two-handed kanabo handling: grip solidly below the shide paper (slip -.025) so paper clears hands cleanly.
+      if (name !== "cast") p[AT.hold] = 1;
+      if (name !== "cast") p[AT.slip] = -.025;
+      p[AT.F] += .08; p[AT.G] += .08; p[AT.hips + 1] -= .02;
       // The club stays on the shoulder while the free hand throws.
-      if (name === "cast") { plan2(p, "R", ...GUARD.oni.slice(AT.R, AT.R + 3)); p[AT.R] -= .12; plan2(p, "r", GUARD.oni[AT.r] + p[AT.turn + 1] + p[AT.bend + 1], .75, 3.16); }
-      // The iron is readied upright beside the right ear, so his own arms never hide his face.
-      if (phase === 0 && ["chop", "stomp", "dive"].includes(name)) {
-        if (name === "dive") { plan2(p, "R", -.42, .62, .42); p[AT.hold] = .5; }
-        else plan2(p, "R", -.16, name === "chop" ? .5 : .62, .3);
-        plan2(p, "r", -.25, 1.8, 0);
+      if (name === "cast") { p[AT.hold] = 0; p[AT.slip] = .075; plan2(p, "R", ...GUARD.oni.slice(AT.R, AT.R + 3)); p[AT.R] -= .12; plan2(p, "r", GUARD.oni[AT.r] + p[AT.turn + 1] + p[AT.bend + 1], .75, 3.16); }
+      // Two-handed heavy right-side coil & sweeping full-extension smash (no cramped elbows).
+      if (name === "right") {
+        if (phase === 0) { p[AT.hold] = .85; plan2(p, "R", -.28, .22, .38); plan2(p, "r", -2.10, .58, 1.35); p[AT.turn + 1] = -.58; p[AT.bend + 1] = -.56; }
+        if (phase === 1) { plan2(p, "R", .20, -.04, .92); plan2(p, "r", 0, .06, .15); }
+        if (phase === 2) { plan2(p, "R", .62, -.34, .64); plan2(p, "r", 1.72, -.22, .45); }
       }
-      if (name === "right" && phase === 0) plan2(p, "R", -.38, .3, .4);
-      // Keep the left elbow wide until the butt swings into reach.
-      if (name === "thrust" && phase === 0) { plan2(p, "R", -.15, -.5, .35); plan2(p, "r", -1, .2); plan2(p, "L", -.4, -.38, .08); p[AT.hold] = .4; }
-      if (name === "heavy" && phase === 0) { plan2(p, "R", -.95, .34, .25); plan2(p, "r", -2.5, .8, 0); }
-      if (name === "raise" && phase === 0) { plan2(p, "R", .3, -.45, .78); plan2(p, "r", .1, -.45); plan2(p, "L", -.42, -.35, .18); }
-      if (name === "raise" && phase !== 0) { p[AT.hold] = 0; p[AT.curl] = 1; plan2(p, "R", -.1, .92, .14); plan2(p, "L", -.62, -.3, .3); }
+      // Two-handed wide backhand sweep (eliminates cramped sternum arms while clearing head/hair on recovery).
+      if (name === "left") {
+        if (phase === 0) { plan2(p, "R", .56, -.12, .52); plan2(p, "r", 2.00, .28, .45); }
+        if (phase === 1) { plan2(p, "R", .10, -.08, .92); plan2(p, "r", -.08, .02, -.05); }
+        if (phase === 2) { p[AT.turn + 1] = -.22; p[AT.bend + 1] = -.28; plan2(p, "R", -.36, -.28, .82); plan2(p, "r", -1.95, -.08, .20); }
+      }
+      // Heavy two-handed overhead hoists clear of horns (no weightless one-handed lifting).
+      if (phase === 0 && ["chop", "stomp", "dive", "heavy"].includes(name)) {
+        plan2(p, "R", name === "heavy" ? -.24 : -.16, name === "chop" ? .56 : .66, .30);
+        plan2(p, "r", name === "heavy" ? -.55 : -.22, name === "heavy" ? 1.55 : 1.78, name === "heavy" ? .55 : 0);
+        p[AT.hold] = 1;
+      }
+      // Sumo shiko stomp slam (hh): drives the club head near the earth right on the impact frame.
+      if (name === "stomp" && phase > 0) {
+        p[AT.hips + 1] = -.26;
+        plan2(p, "R", .26, phase === 1 ? -.24 : -.34, phase === 1 ? .86 : .78);
+        plan2(p, "r", 0, phase === 1 ? -.54 : -.64, .2);
+      }
+      // Keep the left elbow wide until the butt swings into reach on thrust.
+      if (name === "thrust" && phase === 0) { plan2(p, "R", -.15, -.46, .38); plan2(p, "r", -1.0, .18); plan2(p, "L", -.40, -.36, .12); p[AT.hold] = .55; }
+      // Massive two-handed skyward guardian hoist on ult (hands clear above fierce face and horns).
+      if (name === "raise" && phase === 0) { p[AT.hips + 1] = -.26; plan2(p, "R", .24, -.42, .68); plan2(p, "r", .10, -.42, .20); p[AT.hold] = 1; }
+      if (name === "raise" && phase !== 0) {
+        p[AT.hold] = 1; p[AT.curl] = 1; p[AT.hips + 1] = -.18; p[AT.bend] = -.16; p[AT.look] = -.24;
+        plan2(p, "R", -.06, .84, .38); plan2(p, "r", -.14, 1.48, .20);
+        p[AT.F] = .34; p[AT.G] = .34;
+      }
       if (name === "scoop" && phase === 1) p[AT.R + 2] += .10;
-      if (name === "scoop" && phase === 2) { p[AT.hold] = 0; p[AT.curl] = 1; plan2(p, "R", -.45, .56, .56); plan2(p, "r", -1.2, .7); plan2(p, "L", -.22, -.44, .26); }
-      if (CLUB_ROLL[name]) p[AT.r + 2] = CLUB_ROLL[name][phase];
-      // It takes the whole back to start the iron moving, and to stop it.
-      if ((name === "mow" || name === "spin") && phase === 0) plan2(p, "R", -.2, name === "mow" ? -.4 : -.25, .6);
-      if (name === "left" && phase === 2) { p[AT.turn + 1] = -.12; p[AT.bend + 1] = -.2; plan2(p, "R", -.32, -.30, .86); p[AT.r] = -2.15; }
-      else if (name !== "raise" && name !== "cast" && name !== "quakeSlam" && phase !== 1) { p[AT.hips + 1] -= .018; p[AT.turn + 1] *= 1.3; p[AT.bend + 1] *= 1.15; }
+      if (name === "scoop" && phase === 2) { p[AT.hold] = 1; p[AT.curl] = 1; plan2(p, "R", -.42, .22, .86); plan2(p, "r", -.85, .38, .35); }
+      if (CLUB_ROLL[name] && !["right", "left", "raise", "stomp", "scoop"].includes(name)) p[AT.r + 2] = CLUB_ROLL[name][phase];
+      // Centrifugal counterbalance on heavy wide sweeps.
+      if ((name === "mow" || name === "spin") && phase === 0) plan2(p, "R", -.20, name === "mow" ? -.38 : -.22, .62);
+      if (name !== "raise" && name !== "cast" && name !== "quakeSlam" && name !== "left" && phase !== 1) { p[AT.hips + 1] -= .018; p[AT.turn + 1] *= 1.25; p[AT.bend + 1] *= 1.12; }
       // Prevent extreme ankle dorsiflexion (>45°) in oni's deepest crouches so shin-skinned ankle vertices never sink below floor.
       if (["chop", "mow", "beam", "heavy", "stomp"].includes(name)) {
         p[AT.hips + 1] = max(-.26, p[AT.hips + 1]);
@@ -281,40 +299,109 @@ for (const id in GUARD) {
         if (phase > 0) { p[AT.G + 4] = max(p[AT.G + 4], .22); p[AT.F + 4] = max(p[AT.F + 4], .12); }
       }
     }
-    // His long sleeve would cover the mask, so the free arm balances instead.
+    // Authentic two-handed kenjutsu for the tachi (except crouched one-handed iai draw & left-hand talisman shot).
     if (id === "kitsune") {
-      if (name === "right" && phase === 1) p[AT.r + 1] = .09;
-      // Slightly more compact backswing load on l2 keeps early3 <= 55% while sweeping full cross-body on hitstop.
-      if (name === "left" && phase === 0) p[AT.r] = 2.02;
-      if (name === "chop" && k === CUTS[name][0]) { p[AT.hold] = 0; plan2(p, "L", -.12, -.3, .72); }
-      if (name === "dive") { p[AT.hold] = 0; plan2(p, "L", ...(k === CUTS[name][0] ? [-.55, -.1, .5] : [-.6, -.35, -.1])); }
-      // Deepen l2 follow-through so it clearly separates from recovery.
-      if (name === "left" && phase === 2) { p[AT.turn + 1] = -.52; p[AT.bend + 1] = -.66; plan2(p, "R", -.62, -.16, .42); plan2(p, "r", -2.15, -.05, -1.1); }
-      // Poised low heroic stance on ult instead of stiff upright standing.
-      if (name === "raise" && phase !== 0) { p[AT.hips + 1] = -.16; p[AT.turn + 1] = -.18; p[AT.bend] = -.08; p[AT.bend + 1] = .18; plan2(p, "R", -.10, .74, .34); plan2(p, "r", -.15, 1.32, .2); }
+      p[AT.slip] = -.022;
+      const twoHanded = !["iai", "cast"].includes(name);
+      if (twoHanded) { p[AT.hold] = 1; p[AT.curl] = 1; }
+      // Wider grounded samurai footwork across all slashes.
+      p[AT.F] += .04; p[AT.G] += .04;
+      // l1 (kesa-giri): high-right two-handed hasso/jodan windup -> crisp extended diagonal cut -> deep low-left follow-through.
+      if (name === "right") {
+        if (phase === 0) { p[AT.hips + 1] = -.13; p[AT.turn + 1] = -.54; p[AT.bend + 1] = -.54; plan2(p, "R", -.10, .48, .32); plan2(p, "r", -.58, 1.38, .65); }
+        if (phase === 1) { p[AT.hips + 1] = -.16; p[AT.turn + 1] = .16; p[AT.bend + 1] = .28; plan2(p, "R", .18, -.08, .92); plan2(p, "r", .02, .05, 1.05); }
+        if (phase === 2) { p[AT.hips + 1] = -.18; p[AT.turn + 1] = .46; p[AT.bend + 1] = .54; plan2(p, "R", .56, -.44, .58); plan2(p, "r", 1.35, -.36, 1.15); }
+      }
+      // l2 (gyaku-kesa): low-left two-handed coil -> sharp rising diagonal reverse-cut -> high-right follow-through.
+      if (name === "left") {
+        if (phase === 0) { p[AT.hips + 1] = -.16; p[AT.turn + 1] = .44; p[AT.bend + 1] = .54; plan2(p, "R", .52, -.28, .48); plan2(p, "r", 1.78, -.08, -1.20); }
+        if (phase === 1) { p[AT.hips + 1] = -.18; p[AT.turn + 1] = -.06; p[AT.bend + 1] = -.18; plan2(p, "R", .22, -.04, .92); plan2(p, "r", -.02, .08, -1.12); }
+        if (phase === 2) { p[AT.hips + 1] = -.16; p[AT.turn + 1] = -.48; p[AT.bend + 1] = -.58; plan2(p, "R", -.34, .22, .56); plan2(p, "r", -1.48, .38, -1.15); }
+      }
+      // l3 / hh / lhh: clean two-handed jodan overhead load (hands slightly right/high so fox mask stays visible).
+      if ((name === "chop" || name === "dive" || name === "heavy") && phase === 0) {
+        plan2(p, "R", .10, .74, .24); plan2(p, "r", -.10, 1.98, name === "heavy" ? .35 : 0);
+      }
+      if (name === "rise") {
+        if (phase === 0) { plan2(p, "R", -.16, -.48, .26); plan2(p, "r", -1.78, -.32, -2.30); }
+        if (phase === 1) { plan2(p, "R", .22, .04, .92); plan2(p, "r", 0, .14, -2.48); }
+        if (phase === 2) { plan2(p, "R", .24, .64, .58); plan2(p, "r", .38, 1.12, -2.42); }
+      }
+      if (name === "scoop") {
+        if (phase === 0) { plan2(p, "R", .52, -.48, .48); plan2(p, "r", 1.95, -.35, -1.85); }
+        if (phase === 1) { plan2(p, "R", .14, -.14, .90); plan2(p, "r", -.06, .32, -1.85); }
+        if (phase === 2) { plan2(p, "R", -.26, .48, .58); plan2(p, "r", -.95, .78, -1.85); }
+      }
+      if (name === "mow") {
+        if (phase === 0) { plan2(p, "R", -.28, -.28, .36); plan2(p, "r", -1.85, .04, 1.50); }
+        if (phase === 1) { plan2(p, "R", .12, -.34, .88); plan2(p, "r", -.06, -.10, 1.50); }
+        if (phase === 2) { plan2(p, "R", .54, -.34, .60); plan2(p, "r", 1.55, -.06, 1.50); }
+      }
+      if (name === "spin") {
+        if (phase === 0) { plan2(p, "R", -.24, -.18, .48); plan2(p, "r", -1.65, -.06, 1.48); }
+        if (phase === 1) { plan2(p, "R", .16, -.10, .92); plan2(p, "r", 0, -.02, 1.48); }
+        if (phase === 2) { plan2(p, "R", .52, -.16, .62); plan2(p, "r", 1.62, .04, 1.48); }
+      }
+      if (name === "reel") {
+        if (phase === 0) { plan2(p, "R", .02, .72, .26); plan2(p, "r", -.45, 1.35, 1.42); }
+        if (phase === 1) { plan2(p, "R", .16, -.06, .92); plan2(p, "r", 0, .04, 1.48); }
+        if (phase === 2) { plan2(p, "R", .42, -.44, .66); plan2(p, "r", 1.35, -.08, 1.48); }
+      }
+      // h1 (iai): crisp left-hand saya anchor in load, cleaner low counterbalance on hit/follow.
+      if (name === "iai") {
+        if (phase === 0) { plan2(p, "L", .10, -.58, .28); p[AT.curl] = .85; }
+        if (phase > 0) { plan2(p, "L", -.46, -.36, -.26); p[AT.curl] = .35; }
+      }
+      // ult (raise): crouched two-handed gather -> overhead jodan sky-cleave with both sleeves framing the fox mask clear.
+      if (name === "raise" && phase === 0) {
+        p[AT.hips + 1] = -.28; p[AT.turn + 1] = .14; p[AT.bend + 1] = .18;
+        plan2(p, "R", .22, -.28, .50); plan2(p, "r", .32, -.04, -.18);
+      }
+      if (name === "raise" && phase !== 0) {
+        p[AT.hips + 1] = -.18; p[AT.turn + 1] = -.16; p[AT.bend] = -.10; p[AT.bend + 1] = .16; p[AT.look] = -.04;
+        plan2(p, "R", .20, .92, .16); plan2(p, "r", .04, 1.54, .06);
+        p[AT.F] = .24; p[AT.G] = .22;
+      }
     }
     if (id === "miko") {
-      // Held at the balance point the rear half would sweep through her own body, so every swing slides to a one-handed grip near the butt.
+      // Hold near the lower white grip wrap (slip .28 instead of .52 at the bare red butt) while preserving 5mm sleeve clearance.
       if (["right", "left", "spin", "scoop", "mow", "rise", "thrust", "chop"].includes(name)) {
-        p[AT.hold] = 0; p[AT.slip] = .52;
+        p[AT.hold] = 0; p[AT.slip] = .28; p[AT.curl] = .08;
         if (name === "right" || name === "left") { p[AT.turn + 1] *= 1.35; p[AT.bend + 1] *= 1.3; }
-        if (k === CUTS[name][1] && !["thrust", "rise", "chop"].includes(name)) { plan2(p, "R", -.32, -.2, .68); plan2(p, "r", .32, name === "scoop" ? .3 : -.1); }
-        if (k === CUTS[name][2] && ["right", "spin", "mow"].includes(name)) plan2(p, "R", .32, name === "spin" ? -.2 : -.4, .76);
-        if (k === CUTS[name][0] && (name === "mow" || name === "rise")) { plan2(p, "R", -.5, name === "mow" ? -.3 : -.6, .34); p[AT.r] = -2.95; }
+        if (k === CUTS[name][0] && name === "right") { plan2(p, "R", -.36, .26, .48); plan2(p, "r", -1.95, .62, 0); plan2(p, "L", .18, -.16, .52); }
+        if (k === CUTS[name][1] && name === "right") { plan2(p, "R", -.22, .02, .80); plan2(p, "r", .18, .22, 0); plan2(p, "L", -.42, -.14, .46); }
+        if (k === CUTS[name][2] && name === "right") { plan2(p, "R", .32, -.20, .74); plan2(p, "r", 1.55, -.08, 0); plan2(p, "L", -.56, -.10, .24); }
+        if (k === CUTS[name][0] && name === "left") { plan2(p, "R", .46, .08, .64); plan2(p, "r", 1.95, .36, 0); plan2(p, "L", .22, -.22, .48); }
+        if (k === CUTS[name][1] && name === "left") { plan2(p, "R", -.18, -.08, .80); plan2(p, "r", -.18, .12, 0); plan2(p, "L", -.48, -.08, .44); }
+        if (k === CUTS[name][2] && name === "left") { plan2(p, "R", -.52, -.12, .56); plan2(p, "r", -1.75, .18, 0); plan2(p, "L", .12, -.16, .50); }
+        if (k === CUTS[name][1] && !["right", "left", "thrust", "rise", "chop"].includes(name)) { plan2(p, "R", -.32, -.16, .70); plan2(p, "r", .32, name === "scoop" ? .3 : -.06); }
+        if (k === CUTS[name][2] && ["spin", "mow"].includes(name)) plan2(p, "R", .32, name === "spin" ? -.16 : -.34, .76);
+        if (k === CUTS[name][0] && (name === "mow" || name === "rise")) { plan2(p, "R", -.5, name === "mow" ? -.28 : -.52, .38); p[AT.r] = -2.85; }
         // Called down from high overhead, clear of the hip.
-        if (name === "chop") { plan2(p, "R", ...[[-.34, .8, .2], [-.24, 0, .86], [-.2, -.5, .74]][CUTS[name].indexOf(k)]); plan2(p, "L", ...[[-.6, .3, .5], [-.62, -.2, -.05], [-.66, -.35, -.2]][CUTS[name].indexOf(k)]); p[AT.curl] = .1; }
-        if (k === CUTS[name][2] && name === "rise") { p[AT.turn + 1] = .1; p[AT.bend + 1] = .12; plan2(p, "R", -.5, .7, .32); plan2(p, "r", -.15, 1.25); }
-        if (k === CUTS[name][1] && name === "thrust") { plan2(p, "R", -.10, -.04, .98); p[AT.r + 1] = -.14; }
+        if (name === "chop") { plan2(p, "R", ...[[-.34, .8, .2], [-.24, 0, .86], [-.2, -.44, .76]][CUTS[name].indexOf(k)]); plan2(p, "L", ...[[-.52, .24, .52], [-.58, -.12, .12], [-.62, -.24, -.10]][CUTS[name].indexOf(k)]); p[AT.curl] = .06; }
+        // h1 (barrage fan-shot): graceful left-hand talisman cast while right hand sweeps shakujo upward in counterbalance.
+        if (name === "rise") {
+          if (phase === 0) { plan2(p, "L", .28, -.18, .50); }
+          if (phase === 1) { plan2(p, "R", -.44, -.16, .66); plan2(p, "r", -.12, .85, 0); plan2(p, "L", .10, .04, .92); plan2(p, "l", -.35, -.45, 0); }
+          if (phase === 2) { p[AT.turn + 1] = .14; p[AT.bend + 1] = .18; plan2(p, "R", -.50, .58, .36); plan2(p, "r", -.18, 1.28, 0); plan2(p, "L", -.36, .12, .74); plan2(p, "l", -.55, -.25, 0); }
+        }
+        if (k === CUTS[name][0] && name === "thrust") { plan2(p, "R", -.44, -.22, .34); }
+        if (k === CUTS[name][1] && name === "thrust") { plan2(p, "R", -.14, -.04, .96); p[AT.r + 1] = -.12; }
         if (k === CUTS[name][2] && name === "thrust") { plan2(p, "R", -.6, -.12, .72); p[AT.r] = .34; }
       }
-      if (k === CUTS[name][0] && (name === "right" || name === "spin")) p[AT.R + 2] = .55;
+      if (k === CUTS[name][0] && name === "spin") p[AT.R + 2] = .55;
       if (name === "cast") { plan2(p, "R", -.42, -.55, .34); plan2(p, "r", -.25, 1.42, 0); }
       if (name === "fling") {
         // Staff counterbalances briskly at impact so the cast has a crisp kinetic peak right at hit frame.
         plan2(p, "R", ...[[-.34, -.52, .44], [-.62, -.34, -.24], [-.66, -.36, -.32]][phase]);
         plan2(p, "r", ...[[-.12, 1.44, 0], [-1.15, .75, 0], [-1.35, .68, 0]][phase]);
       }
-      if (name === "raise") { plan2(p, "R", ...(k === CUTS[name][0] ? [-.36, -.4, .52] : [-.12, .68, .62])); plan2(p, "r", -.1, 1.45, 0); }
+      // ult (raise): solemn Kagura gather -> elevated sacred staff raise with crisp clear left-hand blessing seal.
+      if (name === "raise") {
+        p[AT.curl] = .06;
+        if (phase === 0) { plan2(p, "R", -.36, -.40, .52); plan2(p, "r", -.08, 1.46, 0); plan2(p, "L", .22, -.28, .48); }
+        else { p[AT.turn + 1] = -.18; p[AT.bend + 1] = .22; plan2(p, "R", -.30, .66, .48); plan2(p, "r", -.14, 1.48, 0); plan2(p, "L", -.04, -.16, .56); plan2(p, "l", .32, .18, 0); }
+      }
       if (name === "pray") p[AT.r + 1] = 1.6;
       if (name === "beam") {
         // Staff level at her side, palm out.
@@ -322,82 +409,121 @@ for (const id in GUARD) {
         p[AT.hold] = p[AT.curl] = 0; plan2(p, "R", ...(load ? [-.4, .1, .4] : [-.55, -.22, .62])); plan2(p, "r", ...(load ? [-.1, 1.2, 0] : [.12, .16, 0]));
         plan2(p, "L", ...(load ? [.05, .1, .55] : [.16, .06, .96])); plan2(p, "l", -.4, load ? -.2 : -.75, 0);
       }
-      if (name === "rise" && k === CUTS[name][1]) { plan2(p, "R", -.4, -.2, .72); plan2(p, "r", .1, .5); }
       // Her strides stay inside the hem: a wide or deep stance would blow the skirt up like a bell.
       p[AT.hips + 1] = max(-.11, p[AT.hips + 1] * .6);
       for (const f of ["F", "G"]) { p[AT[f]] = min(.12, p[AT[f]] * .8); p[AT[f] + 1] *= .4; p[AT[f] + 2] *= .6; }
     }
     if (id === "tengu") {
-      p[AT.hold] = 0; p[AT.curl] = 1;
-      if (name === "rise" && k === CUTS[name][2]) { plan2(p, "R", -.34, .74, .36); plan2(p, "r", .1, 1.2, -2.4); }
-      if (name === "raise" && k !== CUTS[name][0] || k === CUTS[name][0] && ["chop", "dive", "stomp"].includes(name)) { p[AT.R] = -.36; p[AT.r] = -.3; }
-      // The second blade mirrors the first unless the left hand has its own part.
-      if (name !== "right" && name !== "thrust" && name !== "cast") twin(p, ["chop", "stomp", "dive", "beam", "raise", "pray", "plant", "heavy", "pierce"].includes(name));
-      if (name === "thrust" || name === "right") { plan2(p, "L", -.5, -.42, -.12); plan2(p, "l", -2.35, .15, 0); }
-      if (name === "cast") { plan2(p, "l", 0, .1, 0); if (k === CUTS[name][0]) { plan2(p, "L", -.66, -.02, -.1); plan2(p, "l", -1.9, .45, 0); } }
+      p[AT.hold] = 0; p[AT.curl] = 1; p[AT.slip] = .028;
+      // Low wide predatory geta footing across every attack.
+      p[AT.hips + 1] -= .05; p[AT.F] += .06; p[AT.G] += .06;
+      // l1 (right): sweeping predatory right forward-grip slash (extended clear of chest) while left reverse-grip blade braces sharp back-outward.
+      if (name === "right") {
+        if (phase === 0) { p[AT.turn + 1] = -.56; p[AT.bend + 1] = -.56; plan2(p, "R", -.44, .26, .16); plan2(p, "r", -2.15, .58, 1.05); plan2(p, "L", -.52, -.20, .38); plan2(p, "l", -1.40, -.18, .25); }
+        if (phase === 1) { p[AT.turn + 1] = .22; p[AT.bend + 1] = .36; plan2(p, "R", .14, -.08, .94); plan2(p, "r", .04, .04, 1.15); plan2(p, "L", -.64, -.24, -.22); plan2(p, "l", -2.42, .08, .22); }
+        if (phase === 2) { p[AT.turn + 1] = .52; p[AT.bend + 1] = .60; plan2(p, "R", .68, -.42, .48); plan2(p, "r", 1.85, -.28, 1.15); plan2(p, "L", -.68, -.16, -.30); plan2(p, "l", -2.55, .14, .22); }
+      }
+      // l3 (chop): alternating aggressive right forward-grip cleave & left reverse-grip sweeping backhand arc.
+      if (name === "chop") {
+        if (phase === 0) { p[AT.turn + 1] = -.28; plan2(p, "R", -.32, .68, .22); plan2(p, "r", -.45, 1.65, .25); plan2(p, "L", -.56, .28, .24); plan2(p, "l", -1.55, .35, .25); }
+        if (phase === 1) { p[AT.hips + 1] = -.26; plan2(p, "R", .18, -.08, .92); plan2(p, "r", .12, -.12, .35); plan2(p, "L", .20, -.26, .84); plan2(p, "l", .38, -.16, -.95); }
+        if (phase === 2) { p[AT.hips + 1] = -.30; plan2(p, "R", .44, -.46, .62); plan2(p, "r", .95, -.42, .45); plan2(p, "L", -.62, -.30, .42); plan2(p, "l", -1.95, -.22, -.85); }
+      }
+      if (name === "rise" && k === CUTS[name][2]) { plan2(p, "R", -.38, .70, .38); plan2(p, "r", .05, 1.15, -2.4); }
+      // ult (raise): tight X-crossed crouch -> explosive winged storm flare (right high-diagonal, left reverse low-wide).
+      if (name === "raise") {
+        if (phase === 0) { p[AT.hips + 1] = -.32; p[AT.turn + 1] = -.18; p[AT.bend] = .42; plan2(p, "R", .32, -.28, .54); plan2(p, "r", .95, .15, 1.10); plan2(p, "L", .30, -.22, .52); plan2(p, "l", -.95, -.12, -.90); }
+        else { p[AT.hips + 1] = -.18; p[AT.turn + 1] = -.22; p[AT.bend] = -.10; p[AT.bend + 1] = .18; p[AT.look] = -.14; plan2(p, "R", -.48, .58, .44); plan2(p, "r", -.58, .95, .35); plan2(p, "L", -.66, -.22, .34); plan2(p, "l", -1.78, -.28, .25); p[AT.F] = .30; p[AT.G] = .28; }
+      }
+      if (k === CUTS[name][0] && ["dive", "stomp"].includes(name)) { p[AT.R] = -.36; p[AT.r] = -.3; }
+      // The second (reverse-grip) blade mirrors or counter-sweeps dynamically unless explicitly choreographed.
+      if (!["right", "chop", "raise", "thrust", "cast"].includes(name)) twin(p, ["stomp", "dive", "beam", "pray", "plant", "heavy", "pierce"].includes(name));
+      // Compact hl (scoop) backswing load keeps early3 <= 55% while preserving rising double-edge snap.
+      if (name === "scoop" && phase === 0) { plan2(p, "R", .44, -.52, .48); plan2(p, "r", 1.95, -.38, -1.9); plan2(p, "L", -.34, -.44, .34); plan2(p, "l", -1.45, -.32, -1.9); }
+      if (name === "pierce" && phase > 0) {
+        // Swallow lunge: right forward blade lances ahead, left reverse blade sweeps back-wide cutting the wake.
+        plan2(p, "L", -.62, -.10, .14); plan2(p, "l", -2.25, .08, .22);
+      }
+      if (name === "thrust") { plan2(p, "L", -.58, -.36, -.16); plan2(p, "l", -2.42, .12, .20); }
+      if (name === "cast") { plan2(p, "l", -1.85, -.18, .20); if (k === CUTS[name][0]) { plan2(p, "L", -.64, -.04, -.08); plan2(p, "l", -2.15, .32, .20); } }
     }
     return p;
   });
 }
-// A blade in each hand meets in front: raise both outward, cross cleanly at contact, finish low-wide.
+// Signature twin-blade X-cross slash (l2 / hh / lllh): wide predatory windup -> wide dramatic X-rip at contact -> wide flared open follow-through.
 keys.tengu.left = keys.tengu.right.map((p, n) => {
   const q = p.slice();
-  q[AT.turn + 1] = q[AT.bend + 1] = [-.18, 0, .18][n];
-  q[AT.R] = [-.68, .18, .58][n];
-  q[AT.R + 1] = [.22, -.02, -.34][n];
-  q[AT.R + 2] = [.12, .86, .52][n];
-  q[AT.r] = [-1.6, .18, 1.45][n];
-  q[AT.r + 1] = [.35, -.05, -.28][n];
-  return twin(q);
+  q[AT.hips + 1] = [-.20, -.24, -.26][n];
+  q[AT.turn + 1] = [-.26, .06, .24][n];
+  q[AT.bend + 1] = [-.30, .08, .28][n];
+  q[AT.R] = [-.68, .04, .64][n];
+  q[AT.R + 1] = [.26, .04, -.34][n];
+  q[AT.R + 2] = [.18, .92, .50][n];
+  q[AT.r] = [-1.68, .24, 1.52][n];
+  q[AT.r + 1] = [.36, .02, -.26][n];
+  q[AT.r + 2] = [.85, 1.10, 1.15][n];
+  // Left reverse-grip blade sweeps cleanly in asymmetric counter-arc (wide open -> wide low cross-rip -> swept wide back).
+  q[AT.L] = [-.62, -.02, -.66][n];
+  q[AT.L + 1] = [.14, -.24, -.28][n];
+  q[AT.L + 2] = [.14, .88, .38][n];
+  q[AT.l] = [-1.85, -.65, -1.95][n];
+  q[AT.l + 1] = [.16, -.12, -.22][n];
+  q[AT.l + 2] = [-.45, -.95, .25][n];
+  return q;
 });
 
 const DASH = plan({ hips: [0, -.25, .06], turn: [.38, -.46, 0], bend: [.36, -.12, 0], look: [-.10, 0, 0], F: [.13, .025, -.52, .3, .75], G: [.12, .025, .36, .05, .05] });
 const SWEPT = {
-  kitsune: { R: [-.36, -.36, -.40], r: [-2.45, .18, .22], L: [-.42, -.28, -.42], curl: .5 },
+  kitsune: { slip: -.022, R: [-.46, -.36, .06], r: [-2.35, .14, .32], L: [-.26, -.28, .58], curl: .6 },
   oni: { slip: .07, R: [-.45, -.18, .39], r: [-2.83, .54, 1.8], L: [-.5, -.4, .2], curl: 1 },
-  // Open wings glide: lower/wider arms and lifted gaze so face stays clearly visible.
-  tengu: { hips: [0, -.20, .06], turn: [.26, -.22, 0], bend: [.28, -.08, 0], look: [-.22, .08, 0], R: [-.58, -.42, -.34], r: [-2.48, .16, .18], L: [-.58, -.42, -.34], l: [-2.48, .16, .18], curl: 1 },
+  // Open wings glide: lower/wider arms and lifted gaze so face stays visible; right and left blades split vertically to read as two swept wings.
+  tengu: { slip: .028, hips: [0, -.22, .06], turn: [.26, -.22, 0], bend: [.28, -.08, 0], look: [-.22, .08, 0], R: [-.58, -.48, -.26], r: [-2.34, -.10, .22], L: [-.60, -.22, -.32], l: [-2.56, .24, .20], curl: 1 },
   // Graceful shallow skirt-safe glide.
   miko: { hips: [0, -.14, .04], turn: [.18, -.28, 0], bend: [.22, -.08, 0], R: [-.55, -.38, .62], r: [-.16, 1.4, 0], L: [-.36, -.66, .24], curl: .3, F: [.10, .02, -.26, .2, .45], G: [.10, .02, .22, .08, 0] },
 };
 const FALL = {
-  kitsune: { R: [-.50, -.16, .26], r: [-1.05, .32, .15], L: [-.7, .05, .2], curl: .1 },
+  kitsune: { hold: 0, R: [-.50, -.16, .26], r: [-1.05, .32, .15], L: [-.7, .05, .2], curl: .1 },
   oni: { slip: .07, R: [-.3, .25, .55], r: [-2.8, .85, 3.1], L: [-.7, .0, .3], curl: .6 },
-  tengu: { R: [-.52, -.16, .24], r: [-1.10, .24, .15], L: [-.52, -.16, .24], l: [-1.10, .24, .15], curl: 1 },
+  tengu: { R: [-.52, -.16, .24], r: [-1.10, .24, .15], L: [-.56, -.12, .20], l: [-1.75, -.12, .20], curl: 1 },
   miko: { R: [-.45, -.1, .5], r: [-.45, 1.7, 0], L: [-.65, .05, .3], curl: 0 },
 };
 const KNEEL = {
-  kitsune: { hips: [0, -.46, -.05], R: [-.14, -.56, .42], r: [-.28, -.18, .15], F: [.15, 0, -.38, .15, .85], G: [.15, 0, .24, .12, 0] },
+  kitsune: { hips: [0, -.46, -.05], hold: 0, R: [-.14, -.56, .42], r: [-.28, -.18, .15], F: [.15, 0, -.38, .15, .85], G: [.15, 0, .24, .12, 0] },
   oni: { hips: [0, -.44, -.04], slip: -.06, R: [-.1, -.5, .5], r: [-.25, 1.1, 0], F: [.26, 0, -.36, .25, .85], G: [.26, 0, .24, .25, 0] },
-  tengu: { hips: [0, -.52, -.05], R: [-.22, -.52, .42], r: [-.42, -.12, .15], L: [-.22, -.52, .42], l: [-.42, -.12, .15], curl: 1 },
+  tengu: { hips: [0, -.52, -.05], R: [-.22, -.52, .42], r: [-.42, -.12, .15], L: [-.36, -.44, .32], l: [-1.78, -.18, .20], curl: 1 },
   miko: { hips: [0, -.3, -.03], R: [-.61, -.3, .61], r: [0, 1.55, 0], F: [.09, 0, -.3, .1, .8], G: [.08, 0, 0, .1, 0] },
 };
 const dashes = {}, falls = {}, knees = {};
 for (const id in GUARD) {
   dashes[id] = plan(SWEPT[id], plan({}, DASH));
-  falls[id] = plan({ hips: [0, .02, 0], turn: [.05, -.2, 0], bend: [.1, 0, 0], ...FALL[id] }, GUARD[id]);
+  falls[id] = plan({ hips: [0, .02, 0], turn: [.05, -.2, 0], bend: [.1, 0, 0], hold: 0, ...FALL[id] }, GUARD[id]);
   knees[id] = plan({ ...KNEEL[id] }, plan({ hips: [0, -.4, -.05], turn: [.15, -.1, 0], bend: [.5, .1, 0], look: [.3, 0, 0], R: [-.1, -.62, .45], r: [0, -.75, 0], L: [-.12, -.34, .66], hold: 0, curl: .5, F: [.13, 0, -.42, .1, .95], G: [.15, 0, .24, .1, 0] }, GUARD[id]));
 }
 
-// Victory: `up` is a salute that rises and settles once (with clean wrist-aligned grips).
+// Victory: `up` is a salute that rises and settles once (with clean wrist-aligned grips and iconic character finishes).
 const WIN = {
-  kitsune: up => ({ hips: [0, -.018, 0], turn: [0, -.28, 0], bend: [-.05, .1 + .2 * up, 0], look: [-.06, .1, .04], R: [-.42, -.52 + .86 * up, .36 + .16 * up], r: [-.72 + .42 * up, -.14 + 1.32 * up, .22], L: [-.02, -.74, .3], l: [.5, 0, 0], curl: .8, F: [.12, 0, -.08, .55, 0], G: [.1, 0, .1, .15, 0] }),
+  // Brisk diagonal chiburi flourish settling into a wide-grounded hanmi zanshin stance (blade angled cleanly low-outward, left hand at saya).
+  kitsune: up => ({ hips: [0, -.10, 0], turn: [.04, -.38, 0], bend: [.04 - .06 * up, .16 + .20 * up, 0], look: [-.02, .08, .02], R: [-.32 + .14 * up, -.42 + .84 * up, .46 + .10 * up], r: [-.54 + .36 * up, -.26 + 1.24 * up, .28], L: [.08, -.54, .32], l: [.38, -.06, 0], hold: 0, curl: .65, slip: -.022, F: [.20, 0, -.24, .62, 0], G: [.17, 0, .24, .14, 0] }),
+  // Planted guardian kanabo (keeps clearance.test.js G4-G7).
   oni: up => ({ hips: [0, -.16, 0], turn: [0, 0, 0], bend: [.02 - .16 * up, 0, 0], look: [.03 - .3 * up, 0, 0], R: [.36, -.48, .7], r: [.1, -1.54, 3], slip: -.06, hold: 1, curl: 1, F: [.36, 0, -.02, .5, 0], G: [.36, 0, .02, .5, 0] }),
-  tengu: up => ({ hips: [0, -.02, 0], turn: [0, -.12, 0], bend: [-.04 - .08 * up, 0, 0], look: [-.05, .06, 0], R: [-.36 - .14 * up, -.52 + .68 * up, .36 + .14 * up], r: [-.72 + .24 * up, -.10 + .74 * up, .18], L: [-.36 - .14 * up, -.52 + .68 * up, .36 + .14 * up], l: [-.72 + .24 * up, -.10 + .74 * up, .18], curl: 1, F: [.12, 0, -.07, .4, 0], G: [.1, 0, .08, .2, 0] }),
-  miko: up => ({ hips: [0, -.018, 0], turn: [0, -.05, 0], bend: [-.02, .05, .02], look: [-.02, .08, .1], R: [-.3, -.615 + .16 * up, .5], r: [0, 1.54, 0], slip: -.16, L: [-.42, -.12 + .32 * up, .5], l: [1.2, .35, 0], curl: .05, F: [.07, 0, -.03, .16, 0], G: [.07, 0, .03, .1, 0] }),
+  // Crisp twin-blade flourish settling into a proud diagonal Karasu-Tengu wing-flare pose (right blade raised outward-high, left reverse swept low-wide).
+  tengu: up => ({ hips: [0, -.12 + .06 * up, 0], turn: [.04 - .06 * up, -.22, 0], bend: [-.04 - .08 * up, .16, 0], look: [-.08, .06, 0], R: [-.46 - .08 * up, .18 + .42 * up, .42 + .08 * up], r: [-.58 - .18 * up, .52 + .52 * up, .24], L: [-.60 - .06 * up, -.32 + .34 * up, .18 + .12 * up], l: [-1.92 + .24 * up, -.32 + .46 * up, .22], curl: 1, slip: .028, F: [.28, 0, -.20, .58, 0], G: [.26, 0, .20, .26, 0] }),
+  // Graceful blessing gesture settling into a serene Kagura shrine-maiden salute (left hand open gracefully to side, staff planted at 0..1cm B1).
+  miko: up => ({ hips: [0, -.03, 0], turn: [0, -.20, 0], bend: [-.02, .14, .03], look: [.02 - .04 * up, .08, .08], R: [-.34, -.60 + .16 * up, .48], r: [0, 1.54, 0], slip: -.16, L: [-.42 - .12 * up, -.08 + .28 * up, .42 + .08 * up], l: [-.38 + .25 * up, -.18 + .18 * up, 0], curl: .04, F: [.085, 0, -.06, .22, 0], G: [.085, 0, .06, .14, 0] }),
 };
 
 // Metres of weapon in front of and behind the main hand.
 export const LENGTH = { kitsune: [.966, .16], oni: [1.2725, .308], tengu: [.655, .194], miko: [1.0345, .764] };
 // How far behind the main hand the second one holds the shaft.
-const APART = { kitsune: .09, oni: .17, miko: .24 };
+const APART = { kitsune: .098, oni: .17, miko: .24 };
 // Clearance of the shaft from the bare body: the club is thick, the staff has robe and hair to pass.
 const CLEAR = { kitsune: [.012, .02], oni: [.088, .038], tengu: [.012, .02], miko: [.05, .1] };
 const elevation = [0, 0];
 const v = () => new T.Vector3(), q = () => new T.Quaternion();
 const X = new T.Vector3(1, 0, 0), Y = new T.Vector3(0, 1, 0), Z = new T.Vector3(0, 0, 1), DOWN = new T.Vector3(0, -1, 0);
 const euler = new T.Euler(0, 0, 0, "YXZ"), basis = new T.Matrix4(), one = new T.Vector3(1, 1, 1);
-const twirl = q(), hipsQ = q(), spineQ = q(), chestQ = q(), clavQ = q(), upperQ = q(), foreQ = q(), rollQ = q(), wristQ = q(), freeQ = q(), aimQ = q(), tmpQ = q(), tmpR = q(), swordQ = q(), alignQ = q(), edgeQ = q();
+const FLIP_Y = new T.Quaternion().setFromAxisAngle(Y, PI);
+const twirl = q(), hipsQ = q(), spineQ = q(), chestQ = q(), clavQ = q(), upperQ = q(), foreQ = q(), rollQ = q(), wristQ = q(), freeQ = q(), aimQ = q(), tmpQ = q(), tmpR = q(), swordQ = q(), handleQ = q(), alignQ = q(), edgeQ = q();
 const hipsP = v(), chestP = v(), joint = v(), target = v(), dir = v(), pole = v(), ax = v(), ay = v(), az = v(), gripP = v(), palmP = v(), shaftP = v(), a1 = v(), a2 = v(), handP = v(), aimP = v(), footP = [v(), v()], footQ = [q(), q()];
 
 const turned = (x, y, z, out) => out.setFromEuler(euler.set(x, y, z));
@@ -622,8 +748,8 @@ export function pose(rig, b, dt, finale = 0, title = null) {
   } else now[AT.r + 1] += .02 * sin(t * 1.7) * (heroId === "miko" ? .2 : 1);
   if (heroId === "miko") now[AT.r + 1] += .25 * brace;
   if (title?.portrait) {
-    if (heroId === "kitsune") { now[AT.r] = -.16; now[AT.r + 1] = -.14; }
-    if (heroId === "tengu") { now[AT.L + 1] -= .08; now[AT.l + 1] = -.42; }
+    if (heroId === "kitsune") { now[AT.r] = .06; now[AT.r + 1] = .26; }
+    if (heroId === "tengu") { now[AT.L + 1] += .04; now[AT.l] = -1.75; }
   }
   if (running) {
     // The battle counts stride for a 2.732 m cycle.
@@ -632,6 +758,7 @@ export function pose(rig, b, dt, finale = 0, title = null) {
     const midPhase = (zSoleRun + zOff) / (r.cycle / TAU);
     const swing = sin(s) * r.sway, lat = -cos(s - midPhase);
     for (let n = 0; n < size; n++) m[n] = guard[n];
+    m[AT.hold] = 0;
     // Lateral weight shift peaks over the supporting foot at true sole mid-stance (sole.z == root.z);
     // fore-aft spring brakes during early stance and accelerates into push-off.
     plan2(m, "hips", .015 * r.sway * lat, -r.low - r.bob * cos(2 * s), .03 - (r.brake ?? .03) * cos(2 * s));
@@ -732,7 +859,7 @@ export function pose(rig, b, dt, finale = 0, title = null) {
       if (heroId === "tengu") {
         const flurrySpan = motion.hitInterval * ((motion.hits ?? 2) - 1);
         const whip = .20 * sin(PI * clamp(offset / max(.04, motion.hitInterval) + .5, 0, motion.hits ?? 2)) * (1 - ease(offset, flurrySpan, flurrySpan + .03));
-        const uFin = clamp((offset - flurrySpan) / (isLllh ? .20 : .225), 0, 1);
+        const uFin = clamp((offset - flurrySpan) / (isLllh ? .20 : .260), 0, 1);
         spin = whip + (isLllh ? -1 : 1) * TAU * mix(uFin, ease(uFin, 0, 1), .35);
       } else if (isLllh) {
         const spinU = ease(offset, -windup * .98, .020);
@@ -763,9 +890,9 @@ export function pose(rig, b, dt, finale = 0, title = null) {
   const cutting = motion && !["cast", "fling", "raise", "pray", "plant", "beam"].includes(style) ? amount * (1 - ease(abs(offset), .009, .09)) : 0;
   const far = clamp(((motion?.contact ?? 1.55) - 1.3) / .8, 0, .5), swell = heroId === "kitsune" || heroId === "tengu" ? .4 : .1;
   const stretchZ = 1 + far * cutting * (1 - winK);
-  // Margin keeps real weapon mesh clear of floor; oni quakeSlam strikes floor, stomp/dive stay low for earth-crushing impact.
+  // Margin keeps real weapon mesh clear of floor; oni quakeSlam strikes floor on impact, stomp/dive stay low for earth-crushing impact.
   const margin = heroId === "oni"
-    ? (winK ? .18 * (1 - winK) ** 2 - .05 * ease(winK, .85, 1) : style === "quakeSlam" ? .0488 : (style === "stomp" || style === "dive") ? .10 : .26)
+    ? (winK ? .18 * (1 - winK) ** 2 - .05 * ease(winK, .85, 1) : style === "quakeSlam" ? .074 - .018 * cutting : (style === "stomp" || style === "dive") ? .10 : .26)
     : heroId === "miko" ? .15 : .11;
   if (winK) {
     const up = ease(finale, .32, .82) - ease(finale, .87, 1.36), win = plan({ hold: 0, ...WIN[heroId](up) }, guard);
@@ -785,7 +912,9 @@ export function pose(rig, b, dt, finale = 0, title = null) {
   }
   // Smooth time-stepped plan-space continuity guard (disabled on static snapshots, steady-state run, settled victory, or dropped-frame jumps to contact).
   const stepped = !!(rig.shown && dt > 0 && winK < 1 && !sameTime && !jumped && !(motion?.contact && prevMove !== motion) && (t > (rig.lastT ?? -1) || finale > (rig.lastF ?? -1)));
-  const steadyRun = running >= .98 && !motion && !dash && !air && !hurt && !finale;
+  if (rewound) rig.runTime = 0;
+  else if (!sameTime) rig.runTime = running >= .98 && !motion && !dash && !air && !hurt && !finale ? (rig.runTime ?? 0) + max(0, dt) : 0;
+  const steadyRun = (rig.runTime ?? 0) >= .10 && (rig.prevHold ?? 0) < .02;
   // Nearest distance to any hit frame (including multi-hit intervals) so hit±2f / hit±3f windows stay exact.
   const hitDist = motion?.hitInterval && offset > 0 && offset <= motion.hitInterval * ((motion.hits ?? 1) - 1) + .054
     ? abs(((offset + motion.hitInterval * .5) % motion.hitInterval) - motion.hitInterval * .5)
@@ -799,7 +928,7 @@ export function pose(rig, b, dt, finale = 0, title = null) {
     const oni2H = heroId === "oni" && now[AT.hold] > .5 && strikeW < .1 && p < .72;
     const maxHand = (mix(finale > 0 ? .060 : nonAtk ? .080 : oni2H ? .060 : .130, heroId === "oni" ? .23 : .30, strikeW) / arms) * sc;
     const strikeAngCap = heroId === "oni" ? (style === "left" ? .86 : .72) : tenguSpin ? .54 : .92;
-    const maxAng = (finale > 0 || dash > .01 ? .15 : transBlend && strikeW < .1 ? .22 : mix(nonAtk ? .20 : oni2H ? .25 : .48, strikeAngCap, strikeW)) * sc;
+    const maxAng = (finale > 0 || dash > .01 ? .15 : transBlend && strikeW < .1 ? .22 : mix(nonAtk ? .20 : oni2H ? .25 : tenguSpin ? .34 : .48, strikeAngCap, strikeW)) * sc;
     const maxTorso = mix(nonAtk ? .14 : .20, heroId === "oni" ? .32 : .38, strikeW) * sc;
     const maxSpin = (finale > 0 || dash > .01 ? .14 : mix(nonAtk ? .18 : .24, .68, strikeW)) * sc;
     const maxFootStep = mix(.22, .30, strikeW) * sc;
@@ -894,7 +1023,7 @@ export function pose(rig, b, dt, finale = 0, title = null) {
   let hold = heroId === "oni" ? ease(g("hold"), .35, .92) : ease(g("hold"), .35, .90);
   if (sameTime && rig.prevHold !== undefined) hold = rig.prevHold;
   else if (stepped && rig.prevHold !== undefined) {
-    const maxH = mix(.11, .24, strikeW) * sc;
+    const maxH = mix(heroId === "kitsune" ? (dash > .01 ? .062 : .075) : .11, .24, strikeW) * sc;
     const dH = hold - rig.prevHold;
     if (abs(dH) > maxH) hold = rig.prevHold + Math.sign(dH) * maxH;
   }
@@ -972,6 +1101,7 @@ export function pose(rig, b, dt, finale = 0, title = null) {
       pole.set(i * mix(mix(.5, .95, high), .25, across * (1 - high)), mix(-.8, -.3, high), mix(mix(-.42, -.05, high), .35, across));
       // Keep elbow aligned with weapon plane during non-attacks (kitsune/tengu) and out of the ±180° twist dead zone (-swordZ) during combat swings.
       // Preserves oni G1-G7 (idle/run/jump/dash/victory) and miko G8 (idle sleeves) exactly.
+      const revGrip = heroId === "tengu" && side === 1;
       if (armed) {
         const atkW = max(amount, heroId === "oni" ? hurt : 0) * (1 - winK);
         if (heroId === "kitsune" || heroId === "tengu") {
@@ -979,7 +1109,7 @@ export function pose(rig, b, dt, finale = 0, title = null) {
           pole.lerp(a1, .35 * (1 - atkW));
         }
         if (atkW > 0) {
-          a1.set(0, 0, -1).applyQuaternion(swordQ).applyQuaternion(tmpQ);
+          a1.set(0, 0, revGrip ? 1 : -1).applyQuaternion(swordQ).applyQuaternion(tmpQ);
           a1.y = min(a1.y, .20);
           if (a1.lengthSq() > .01) pole.lerp(a1.normalize(), atkW * (heroId === "miko" ? .48 : .72));
         }
@@ -1002,8 +1132,8 @@ export function pose(rig, b, dt, finale = 0, title = null) {
       // and pole toward previous frame and RE-SOLVE steer()/outside() + clear() + reach() so every kinematic constraint stays exact.
       if (stepped && !pass && !steadyRun && limb.prevUpperWorld && limb.prevForeWorld && limb.prevHandChest && !(joined && hold > .95)) {
         const armCapDeg = (motion && !finale)
-          ? mix(transBlend ? 28 : 33, heroId === "oni" ? 43 : tenguSpin ? 46 : 68, strikeW)
-          : (dash > .01 || finale > 0) ? 28 : 30;
+          ? mix(transBlend ? 28 : tenguSpin ? 29 : 33, heroId === "oni" ? 43 : heroId === "miko" ? 60 : tenguSpin ? 44 : 66, strikeW)
+          : dash > .01 ? 24 : finale > 0 ? 28 : 30;
         const armCap = (armCapDeg * PI / 180) * sc;
         for (let iter = 0; iter < 3; iter++) {
           const armAng = max(limb.prevUpperWorld.angleTo(upperQ), limb.prevForeWorld.angleTo(foreQ));
@@ -1039,9 +1169,10 @@ export function pose(rig, b, dt, finale = 0, title = null) {
       }
       const gripW = armed ? 1 : ease(hold, .02, .92);
       if (gripW > 0) {
-        if (!armed) swordQ.copy(aimQ);
+        handleQ.copy(armed ? swordQ : aimQ);
+        if (revGrip) handleQ.multiply(FLIP_Y);
         // Split the needed turn into forearm rotation, wrist and, beyond the joint limits, the grip itself.
-        tmpQ.copy(foreQ).invert().multiply(swordQ);
+        tmpQ.copy(foreQ).invert().multiply(handleQ);
         // Shaft-first forearm-twist + wrist decomposition for armed grips: aligns palm plane (Y-Z) directly onto the weapon shaft
         // (+Z) first so blade edge roll never forces palm detachment or ±π wrist snaps. Preserves oni G1-G7 when flexW == 0.
         const winTrans = heroId === "oni" && winK > 0 && winK < 1 ? 1 - ease(winK, .85, 1) : 0;
@@ -1105,7 +1236,7 @@ export function pose(rig, b, dt, finale = 0, title = null) {
         if (armed && stepped && !pass && limb.prevWristWorld && !steadyRun && !(heroId === "oni" && winK >= .95)) {
           tmpR.copy(foreQ).multiply(wristQ);
           const wAng = limb.prevWristWorld.angleTo(tmpR);
-          const maxWDeg = (motion && !finale) ? mix(38, 74, strikeW) : (dash > .01 || finale > 0) ? 38 : 30;
+          const maxWDeg = (motion && !finale) ? mix(tenguSpin ? 32 : 38, 74, strikeW) : (dash > .01 || finale > 0) ? 38 : 30;
           const maxW = (maxWDeg * PI / 180) * sc;
           if (wAng > maxW) {
             alignQ.copy(limb.prevWristWorld).slerp(tmpR, maxW / wAng);
@@ -1177,10 +1308,12 @@ export function pose(rig, b, dt, finale = 0, title = null) {
   });
 
   // Weapon reach stretches toward the struck bell during contact only.
-  for (const w of [blade, blade2]) if (w) {
+  for (const [k, w] of [blade, blade2].entries()) if (w) {
+    const rev = heroId === "tengu" && k === 1;
     w.scale.set(1 + swell * cutting, 1 + swell * cutting, 1 + far * cutting).lerp(one, winK);
-    w.position.z = .14 * (1 - w.scale.z) + slide;
-    w.rotation.z = 0;
+    const shiftZ = .14 * (1 - w.scale.z) + slide;
+    w.position.z = rev ? -shiftZ : shiftZ;
+    w.rotation.set(0, rev ? PI : 0, 0);
   }
   if (heroId === "oni") {
     // The paper hangs from the knot even when the club is turned upside down.
@@ -1242,7 +1375,7 @@ function drift(rig, s) {
     // The sleeve bag swings about the forearm toward the ground, then along it: past the hand of a hanging arm, toward the elbow of a raised one.
     pull(forearm, 0, -1, 0);
     sleeve.rotation.set(clamp(Math.atan2(down.y, Math.hypot(down.x, down.z)), -1.35, .75) + .3 * wind + wave(k + 1, 3.3, .02), Math.atan2(-down.x, max(-down.z, .06) + .4 * (1 - ease(Math.hypot(down.x, down.z), .3, .9))) + wave(k, 4, .03 + .06 * wind), 0, "YXZ");
-    if (heroId === "kitsune" && k) sleeve.rotation.y -= .76 * s.rest * (1 - s.k);
+    if (heroId === "kitsune" && k) sleeve.rotation.y -= .24 * s.rest * (1 - s.k);
     if (heroId === "miko" && k) sleeve.rotation.y -= .23 * s.rest * (1 - s.k);
     if (heroId === "miko" && !k) {
       // Hang the bag beside the staff and turn the broad face of the hem out; subtle lag during run.
@@ -1255,7 +1388,7 @@ function drift(rig, s) {
 
   if (wings) {
     // Open wide at jump apex, victory salute and ult; subtle rhythmic beat synced to stride while running.
-    const open = clamp(.42 * s.rest + .44 * s.running + 1.0 * s.air + .62 * s.dash + .82 * s.amount + s.up + .45 * (s.ult || 0), 0, 1);
+    const open = clamp(.56 * s.rest + .44 * s.running + 1.0 * s.air + .62 * s.dash + .84 * s.amount + s.up + .45 * (s.ult || 0), 0, 1);
     const runBeat = .18 * s.running * sin(s.stride * 2.732 / RUN.tengu.cycle * 2 - .4);
     const apexLift = .32 * s.air + .28 * (s.ult || 0);
     const beat = wave(0, 2.2, .03) + wave(0, 12, .22) * s.air + .12 * s.swing + runBeat;
