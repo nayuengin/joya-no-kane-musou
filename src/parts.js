@@ -7,23 +7,30 @@ export const rimmed = thick => (u, v) => thick * min(1, 12 * min(u, 1 - u, v, 1 
 export const both = make => [-1, 1].forEach((i, k) => make(i, k));
 
 // Open hand of the T-pose, palm down, thumb forward. Rows of the palm are read from the sheet; fingers fold through three joints.
-export function hand(f, w, i, k, { y, z = 0, size = 1, palm, thumb, girth = 1, cover = {}, skin, fingers = [[.04, .8], [.0205, .812], [.0015, .803], [-.016, .786]], root = .7, reach = 1, tall = 1, taper = .36, thumbnail = {}, wide = 1, spread = -.2, touch, gap = 0xd9957c, paint = { solid: skin } }) {
+export function hand(f, w, i, k, { y, z = 0, size = 1, palm, thumb, girth = 1, cover = {}, skin, fingers = [[.04, .8], [.0205, .812], [.0015, .803], [-.016, .786]], root = .7, reach = 1, tall = 1, taper = .36, thumbnail = {}, wide = 1, spread = -.2, relax = 0, touch, gap = 0xd9957c, paint = { solid: skin } }) {
   const a = f.rig.anatomy, wrist = a.shoulder[0] + a.upper + a.fore, knuckle = wrist + a.hand * .36, second = knuckle + a.hand * .245, last = second + a.hand * .145, s = a.hand / .165;
   const fold = chain([["wrist" + k, -1], ["curl" + k, knuckle], ["grip" + k, second], ["tip" + k, last]], .006 * s);
   f.limb("palm" + k, i, palm, { sides: 16, cap: true, kind: SKIN, paint: cover, skin: p => abs(p.x) > knuckle - .004 ? ["wrist" + k, .75, "curl" + k, .25] : abs(p.x) < wrist - .012 ? w.arm(p) : ["wrist" + k, 1] });
   // Dark seam where neighbouring fingers touch: [colour, start, softness, seams].
   const row = fingers.map(([fz]) => z + mix(.0135, fz, 1 + spread) * s), crease = [gap, knuckle, .0024 * s, ...row.slice(1).map((q, n) => (q + row[n]) / 2)];
-  fingers.forEach(([fz, end], n) => {
-    const r = [.0105, .0108, .0104, .0092][n] * size, tip = wrist + (end - .658) * s * reach, from = root;
+  fingers.forEach(([fz, end, thickness = 1], n) => {
+    const r = [.0105, .0108, .0104, .0092][n] * size * thickness, tip = wrist + (end - .658) * s * reach, from = root;
     const near = touch && { touch: [[n - 1, n + 1].map(m => `finger${k}${m}`), ...touch] };
     const glove = cover.thumb === undefined ? {} : { cover: cover.thumb, until: (cover.edge - from) / (tip - from) };
-    f.tube(`finger${k}${n}`, [0, .3, .6, .85, 1].map((t, j) => [i * mix(from, tip, t), y - .004 * s * t - .003 * t * t * s, z + mix(.0135, fz, 1 + spread * t) * s]),
+    f.tube(`finger${k}${n}`, [0, .3, .6, .85, 1].map((t, j) => [i * mix(from, tip, t), y - .004 * s * t - (.003 * s + relax * (n - 1) / 2) * t * t, z + mix(.0135, fz, 1 + spread * t) * s]),
       t => { const q = r * (1 - taper * t ** 1.3) * (t > .86 ? Math.sqrt(max(.05, 1 - ((t - .86) / .15) ** 2)) : 1); return [q * mix(tall, 1, t), q * mix(1, wide, t)]; },
       { sides: 14, rings: 15, up: [0, 1, 0], kind: SKIN, paint: paint.solid === undefined ? { nail: true, ...paint, ...glove } : { shade: .3, nail: true, crease, ...near, ...paint, ...glove }, skin: p => fold(abs(p.x)) });
   });
   const joint = wrist + a.hand * .1;
   f.tube("thumb" + k, thumb.map(([x, ty, tz]) => [i * x, ty, tz]), t => mix(.0155, .0088, t) * size * girth * (t > .88 ? Math.sqrt(max(.08, 1 - ((t - .88) / .13) ** 2)) : 1),
-    { sides: 14, rings: 14, up: [0, 1, 0], kind: SKIN, paint: paint.solid === undefined ? { nail: true, ...paint, ...(cover.bare ? { cover: cover.thumb, until: cover.bare } : {}) } : { shade: .3, nail: true, ...paint, ...thumbnail, cover: cover.thumb, until: cover.bare ?? .55 }, skin: p => { const e = ease(abs(p.x), joint - .008 * s, joint + .016 * s); return ["thumb" + k, e + 1e-4, "wrist" + k, 1 - e]; } });
+    { sides: 14, rings: 14, up: [0, 1, 0], kind: SKIN, paint: paint.solid === undefined ? { nail: true, ...paint, ...(cover.bare ? { cover: cover.thumb, until: cover.bare } : {}) } : { shade: .3, nail: true, ...paint, ...thumbnail, cover: cover.thumb, until: cover.bare ?? .55 }, skin: p => {
+      const e = ease(abs(p.x), joint - .008 * s, joint + .016 * s);
+      if (f.rig.limbs[k].thumbTip && e === 1) {
+        const tip = ease(abs(p.x), joint + .077, joint + .093);
+        return ["thumbTip" + k, tip, "thumb" + k, 1 - tip];
+      }
+      return ["thumb" + k, e + 1e-4, "wrist" + k, 1 - e];
+    } });
 }
 
 // Cord, rope or trim closed around a point list.

@@ -1,13 +1,13 @@
 import * as T from "three";
 import {
-  bell, bellGeometry, bellOutlineGeometry, bellPose, bellVeilMaterial, fanVeilMaterial, lanternGeometry, outlineMaterial,
+  bell, installModels, bellOutlineGeometry, bellPose, bellVeilMaterial, fanVeilMaterial, outlineMaterial,
 } from "./models.js";
 import { copyHeroPose, heroGhost, heroRig, prepareHero } from "./avatars/index.js";
 import { pose } from "./motion.js";
 import { getHero } from "./heroes.js";
-import { halo, preloadSkies, stage, warmCourtyardTexture, warmMistTexture, warmSunTexture } from "./stage.js";
-import { DEFAULT_HERO, GOAL, LIMIT } from "./rules.js";
-import { effects, warmEffectTexturesPart1, warmEffectTexturesPart2 } from "./effects.js";
+import { halo, stage } from "./stage.js";
+import { DEFAULT_HERO, GOAL, HERO_IDS, LIMIT } from "./rules.js";
+import { effects } from "./effects.js";
 import { telegraphs } from "./telegraphs.js";
 
 function instances(parent, geometry, material, size) {
@@ -30,71 +30,89 @@ function shareBellGeometry(base) {
 const { sin, cos } = Math;
 
 // Standing height and turning radius with gear, in metres.
-const PORTRAIT = { kitsune: [1.75, 1.08], oni: [2.28, .64], tengu: [1.99, .99], miko: [2.04, .69] };
+const PORTRAIT = { kitsune: [1.75, 1.08], oni: [2.46, .80], tengu: [1.99, .99], miko: [2.04, .69] };
 
-let sharedView = null;
-let sharedViewCanvas = null;
-let warmError = null;
-let warmRunning = false;
-let warmDone = false;
-let warmUrgent = false;
-let warmStep = 0;
-let warmHeroId = DEFAULT_HERO;
-let warmPromise = null;
-let warmResolve = null;
-let warmReject = null;
-
-export function isViewReady(canvas) {
-  return warmDone && sharedView !== null && sharedViewCanvas === canvas;
+let warmPromise;
+let slot = Promise.resolve();
+let resumeAt = 0;
+export function deferPreparation(ms = 200) {
+  resumeAt = performance.now() + ms;
 }
+const nextFrame = () => slot = slot.then(() => new Promise(resolve => {
+  requestAnimationFrame(function run(now) {
+    if (now < resumeAt) requestAnimationFrame(run);
+    else resolve();
+  });
+}));
+const progress = fraction => {
+  const path = document.querySelector(".loading path");
+  if (path) path.style.strokeDashoffset = 1 - fraction;
+};
 
 // Prepare the idle roster one by one; stop as soon as a battle begins.
-export async function warmRoster(ids, active) {
+export async function warmRoster(view, ids, active) {
   for (const id of ids) {
     if (!active()) return;
-    await prepareHero(id);
+    await view.warmHero(id);
   }
 }
 
-export function createView(canvas, initialHero = DEFAULT_HERO) {
-  if (sharedView && sharedViewCanvas === canvas) {
-    sharedView.setHero(initialHero);
-    return sharedView;
+async function loadScenery() {
+  const worker = new Worker("/scenery.js");
+  try {
+    const { art, models, failure } = await new Promise((resolve, reject) => {
+      worker.onmessage = e => resolve(e.data);
+      worker.onerror = reject;
+    });
+    if (failure) throw Error(failure);
+    for (const [key, [index, pos, normal, color]] of Object.entries(models)) {
+      models[key] = new T.BufferGeometry().setIndex(new T.BufferAttribute(index, 1))
+        .setAttribute("position", new T.BufferAttribute(pos, 3))
+        .setAttribute("normal", new T.BufferAttribute(normal, 3))
+        .setAttribute("color", new T.BufferAttribute(color, 3));
+    }
+    installModels(models);
+    for (const [key, image] of Object.entries(art)) {
+      const map = art[key] = new T.DataTexture(image.data, image.width, image.height);
+      map.flipY = image.flipY;
+      map.generateMipmaps = true;
+      map.minFilter = T.LinearMipmapLinearFilter;
+      map.magFilter = T.LinearFilter;
+      // Reserve anisotropic filtering for the receding paving. The other maps are soft or face the camera.
+      if (key === "courtyard") map.anisotropy = 2;
+      map.colorSpace = T.SRGBColorSpace;
+      map.needsUpdate = true;
+    }
+    return { ...art, models };
+  } finally {
+    worker.terminate();
   }
-  if (warmError && sharedViewCanvas === canvas) {
-    const err = warmError;
-    warmError = null;
-    throw err;
-  }
+}
 
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-  renderer.debug.checkShaderErrors = false;
-
+async function createView(initialHero, renderer, sceneryReady) {
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(54, 1, .08, 140);
   const pixelLimit = matchMedia("(pointer: coarse)").matches ? 1.2 : 1.65;
-  let viewW, viewH, pixelRatio;
+  let viewW, viewH, pixelRatio, inBattle = false;
   function resize() {
-    const w = canvas.clientWidth || window.innerWidth;
-    const h = canvas.clientHeight || window.innerHeight;
-    const ratio = Math.min(devicePixelRatio, pixelLimit, Math.sqrt((1920 * 1080) / (w * h)));
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const budget = inBattle ? 1360 * 765 : 1920 * 1080;
+    const ratio = Math.min(devicePixelRatio, pixelLimit, Math.sqrt(budget / (w * h)));
     if (w !== viewW || h !== viewH || ratio !== pixelRatio) {
-      renderer.setDrawingBufferSize(w, h, ratio);
+      if (ratio !== 1 || renderer.getPixelRatio() !== 1 || renderer.domElement.width !== w || renderer.domElement.height !== h) {
+        renderer.setDrawingBufferSize(w, h, ratio);
+      }
       viewW = w;
       viewH = h;
       pixelRatio = ratio;
     }
-    // Keep the full drawing buffer across the transition and crop just the preview.
-    const preview = canvas.parentElement.id === "portrait";
-    const width = preview ? canvas.parentElement.clientWidth : w;
-    const height = preview ? canvas.parentElement.clientHeight : h;
-    renderer.setViewport(0, h - height, width, height);
-    renderer.setScissor(0, h - height, width, height);
-    renderer.setScissorTest(preview);
-    camera.aspect = width / height;
-    camera.fov = preview ? 35 : camera.aspect < .87 ? 72 : 58;
+    camera.aspect = w / h;
+    camera.fov = camera.aspect < .87 ? 72 : 58;
     camera.updateProjectionMatrix();
   }
 
+  // Allocate the drawing buffer before the first uploads can queue GPU work.
+  resize();
   const afterglow = new T.MeshBasicMaterial({
     color: 0x53eaff, transparent: true, depthWrite: false, blending: T.AdditiveBlending,
   });
@@ -103,6 +121,46 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
   const heroRigs = new Map();
   const ghostRigs = new Map();
   let hero = null, ghostRig = null;
+
+  // Keep the full painted atlas. Sending one large ImageBitmap can synchronously drain the GPU queue.
+  async function upload(map) {
+    const { width, height, data } = map.image;
+    if (!data || data.byteLength <= 3 * 1024 * 1024) {
+      await nextFrame();
+      renderer.initTexture(map);
+      return;
+    }
+    const stride = Math.floor((2 * 1024 * 1024) / (width * 4));
+    const dest = new T.Vector2();
+    await nextFrame();
+    map.source.dataReady = map.mipmapsAutoUpdate = false;
+    renderer.initTexture(map);
+    map.source.dataReady = true;
+    for (let y = 0; y < height; y += stride) {
+      await nextFrame();
+      const rows = Math.min(stride, height - y);
+      const pixels = data.subarray(y * width * 4, (y + rows) * width * 4);
+      map.mipmapsAutoUpdate = y + rows === height;
+      renderer.copyTextureToTexture(new T.DataTexture(pixels, width, rows), map, null, dest.set(0, y));
+    }
+  }
+
+  const uploads = new Map();
+  function warmHero(id) {
+    if (!uploads.has(id)) {
+      uploads.set(id, nextFrame().then(async () => {
+        await prepareHero(id);
+        await nextFrame();
+        if (!heroRigs.has(id)) heroRigs.set(id, heroRig(id));
+        await nextFrame();
+        if (!ghostRigs.has(id)) ghostRigs.set(id, heroGhost(id, afterglow));
+        for (const mesh of heroRigs.get(id).root.children) {
+          if (mesh.isSkinnedMesh) await upload(mesh.material.map);
+        }
+      }));
+    }
+    return uploads.get(id);
+  }
 
   function setHero(heroId = DEFAULT_HERO) {
     if (hero?.heroId === heroId) return;
@@ -125,14 +183,28 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
     afterglow.color.setHex(getHero(heroId).ghostTint);
   }
 
+  const [{ courtyard, mist, valley, hall, models, ...art }] = await Promise.all([sceneryReady, warmHero(initialHero)]);
+  progress(.32);
+  await nextFrame();
   setHero(initialHero);
+  // Forge the other heroes off-thread while we assemble the stage.
+  for (const id of HERO_IDS.slice().reverse()) {
+    if (id === initialHero) continue;
+    await nextFrame();
+    if (document.getElementById("title").inert) break;
+    prepareHero(id);
+  }
   const glow = halo();
-  const environment = stage(scene, glow);
+  await nextFrame();
+  const environment = await stage(scene, glow, courtyard, mist, [valley, hall], nextFrame);
+  await nextFrame();
 
   const bells = {}, batches = [];
   const initColor = new T.Color(0xffffff);
   for (const kind of ["circle", "fan", "line", "donut"]) {
+    await nextFrame();
     const mesh = bell(kind).children[0];
+    mesh.geometry.computeBoundingSphere();
     const veil = kind === "fan" ? fanVeilMaterial : bellVeilMaterial;
     const bodyGeo = kind === "fan" ? shareBellGeometry(mesh.geometry) : mesh.geometry;
     const nearGeo = kind === "fan" ? shareBellGeometry(mesh.geometry) : mesh.geometry;
@@ -150,7 +222,7 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
     near.setColorAt(0, initColor);
     body.count = near.count = ink.count = 0;
     body.visible = near.visible = ink.visible = false;
-    bells[kind] = { body, near, ink };
+    bells[kind] = { body, near, ink, sphere: mesh.geometry.boundingSphere };
     batches.push(body, near, ink);
   }
 
@@ -172,63 +244,132 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
   const zones = telegraphs(scene);
 
   const reticle = document.querySelector("#reticle");
-  const numbersEl = document.querySelector("#numbers");
+  const numbers = document.querySelector("#numbers");
+  const labels = (numbers.transferControlToOffscreen?.() ?? numbers).getContext("2d");
   const flashEl = document.querySelector("#flash");
-  const matrix = new T.Matrix4(), angles = new T.Euler(0, 0, 0, "YXZ"), scale = new T.Vector3();
-  const color = new T.Color(), look = new T.Vector3(), project = new T.Vector3();
+  const matrix = new T.Matrix4(), angles = new T.Euler(0, 0, 0, "YXZ"), scaleVector = new T.Vector3();
+  const colors = new Map(), look = new T.Vector3(), project = new T.Vector3();
   const tempGlyph = new T.Vector3();
-  const flying = [], words = [], warnings = [], wordPool = [];
+  const frustum = new T.Frustum(), bounds = new T.Sphere();
+  const flying = [], words = [], faces = [], occupied = [];
+  let dirty = false, labelWidth, labelHeight;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  const vfx = effects(scene, glow, instances, imprint, reduced, floorShadow);
-  let kick = 0, flash = 0, previous, ghostActive = false, distance = 8.1, lastBell, chime;
-  let lastFlashMode = "", lastFlashOpacity = "";
+  await nextFrame();
+  const vfx = await effects(scene, glow, instances, imprint, reduced, floorShadow, art, models, nextFrame);
+  await nextFrame();
+  let kick = 0, previous, ghostActive = false, distance = 8.1, lastBell, chime;
+  let impactFlash = 0, vignette;
 
-  function setNodeText(node, text) {
-    const s = String(text);
-    if (node.firstChild?.nodeType === 3) {
-      if (node.firstChild.nodeValue !== s) node.firstChild.nodeValue = s;
-    } else {
-      node.textContent = s;
-    }
+  function clearLabels() {
+    if (labelWidth !== viewW || labelHeight !== viewH) {
+      labelWidth = viewW;
+      labelHeight = viewH;
+      const scale = Math.min(1, pixelRatio);
+      labels.canvas.width = Math.round(viewW * scale);
+      labels.canvas.height = Math.round(viewH * scale);
+      labels.scale(labels.canvas.width / viewW, labels.canvas.height / viewH);
+      labels.textAlign = "center";
+      labels.textBaseline = "middle";
+      labels.lineJoin = "round";
+    } else if (dirty) labels.clearRect(0, 0, viewW, viewH);
+    dirty = false;
+    occupied.length = faces.length = 0;
   }
 
-  function acquireWordNode(type, text) {
-    let node = wordPool.pop();
-    if (!node) {
-      node = document.createElement("b");
-      numbersEl.append(node);
-    }
-    if (node.className !== type) node.className = type;
-    setNodeText(node, text);
-    node.hidden = false;
-    return node;
-  }
-  function releaseWordNode(node) {
-    node.hidden = true;
-    wordPool.push(node);
+  function warning(x, y, remaining) {
+    const scale = Math.max(.001, Math.abs(x), Math.abs(y));
+    const left = T.MathUtils.clamp((.5 + .46 * x / scale) * viewW, 23, viewW - 23);
+    let top = (.48 - .34 * y / scale) * viewH;
+    if (camera.aspect < .87 || viewH <= 600) top = T.MathUtils.clamp(top, viewH * .32, viewH * .695);
+    if (left < 130 && top > .36 * viewH && top < .56 * viewH) top = .57 * viewH;
+    dirty = true;
+    labels.save();
+    labels.translate(left, top);
+    labels.rotate(Math.atan2(-34 * y, 46 * x * camera.aspect));
+    if (remaining < .2) labels.scale(1.4, 1.4);
+    labels.beginPath();
+    labels.moveTo(-13, -10);
+    labels.lineTo(14, 0);
+    labels.lineTo(-13, 10);
+    labels.lineTo(-6, 0);
+    labels.closePath();
+    labels.lineWidth = 2;
+    labels.strokeStyle = "#ffe3a0";
+    labels.fillStyle = "#ee1706";
+    labels.fill();
+    labels.stroke();
+    labels.restore();
   }
 
-  function warning(index, x, y, remaining) {
-    if (!warnings[index]) {
-      const fang = document.createElement("i");
-      fang.className = "fang";
-      numbersEl.append(fang);
-      warnings.push(fang);
+  function drawWords(dt, cleared, portrait) {
+    const small = viewH <= 600;
+    const top = portrait ? 226 : small ? 116 : 206;
+    const bottom = viewH - (portrait ? 260 : small ? 105 : 132);
+    const margin = portrait ? 68 : small ? viewW * .25 : 138;
+    words.sort((a, b) => Number(a.type !== "soul") - Number(b.type !== "soul") || b.t - a.t);
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i], name = w.type === "soul", heavy = w.type === "critical";
+      w.t -= dt;
+      if (w.t <= 0 || (cleared && !name)) { words.splice(i--, 1); continue; }
+      project.set(w.x, w.y + (name ? (.6 - w.t) * 2.35 : .85 - w.t), w.z).project(camera);
+      if (project.z > 1) continue;
+      const size = name ? T.MathUtils.clamp(Math.min(viewW * .021, viewH * .038), 20, 36) :
+        T.MathUtils.clamp(viewW * (heavy ? .0325 : .025), heavy ? 28 : 20, heavy ? 54 : 44) *
+          (reduced.matches ? 1 : 1 + Math.max(0, w.t - .6) * 2);
+      labels.font = name ? "400 " + size + "px Yuji, serif" : "700 " + size + "px Oswald, sans-serif";
+      if (w.size !== size) {
+        w.size = size;
+        w.metrics = labels.measureText(w.value);
+      }
+      const m = w.metrics;
+      const half = Math.max(m.actualBoundingBoxLeft, m.actualBoundingBoxRight) + 4;
+      const high = Math.max(m.actualBoundingBoxAscent, m.actualBoundingBoxDescent) + 4;
+      let x = T.MathUtils.clamp((1 + project.x) * viewW / 2, margin + half, viewW - half - 8);
+      const y = (1 - project.y) * viewH / 2;
+      const step = 2 * high + 8;
+      const clear = cy => cy - high >= top && cy + high <= bottom &&
+        !occupied.some(r => Math.abs(r.x - x) < half + r.half + 8 && Math.abs(r.y - cy) < high + r.high + 8) &&
+        (!name || !faces.some(f => Math.hypot(Math.max(0, Math.abs(f.x - x) - half),
+          Math.max(0, Math.abs(f.y - cy) - high)) < 96));
+      let cy = name ? T.MathUtils.clamp(y, top + high, bottom - high) : y;
+      if (!clear(cy)) {
+        if (!name) continue;
+        // On short screens the hero and the bell can block the entire column.
+        const heroX = faces.at(-1).x;
+        const offset = (x < heroX ? -1 : 1) * (half + 98);
+        cy = Infinity;
+        for (const column of small ? [x, heroX + offset, heroX - offset] : [x]) {
+          if (column < margin + half || column > viewW - half - 8) continue;
+          x = column;
+          cy = top + high;
+          while (cy <= bottom - high && !clear(cy)) cy += step;
+          if (cy <= bottom - high) break;
+        }
+        if (cy > bottom - high) continue;
+      }
+      occupied.push({ x, y: cy, half, high });
+      labels.globalAlpha = Math.min(1, w.t * 7);
+      labels.fillStyle = name || heavy ? "#ffe3a0" : "#eaf2ff";
+      labels.strokeStyle = "#05060f";
+      labels.lineWidth = 5;
+      labels.strokeText(w.value, x, cy);
+      labels.fillText(w.value, x, cy);
+      dirty = true;
     }
-    const fang = warnings[index], scale = Math.max(.001, Math.abs(x), Math.abs(y));
-    fang.hidden = false;
-    fang.style.left = (50 + 46 * x / scale) + "%";
-    fang.style.top = (48 - 34 * y / scale) + "%";
-    fang.style.transform = `translate(-50%,-50%) rotate(${Math.atan2(-34 * y, 46 * x * camera.aspect)}rad) scale(${remaining < .2 ? 1.4 : 1})`;
+    labels.globalAlpha = 1;
   }
 
   function imprint(batch, x, y, z, sx, sy, sz, rx, ry, rz, tint, orientation) {
     if (batch.count === batch.instanceMatrix.count) return;
     if (orientation) matrix.makeRotationFromQuaternion(orientation);
     else matrix.makeRotationFromEuler(angles.set(rx, ry, rz));
-    matrix.scale(scale.set(sx, sy, sz)).setPosition(x, y, z);
+    matrix.scale(scaleVector.set(sx, sy, sz)).setPosition(x, y, z);
     batch.setMatrixAt(batch.count, matrix);
-    if (tint !== undefined) batch.setColorAt(batch.count, color.set(tint));
+    if (tint !== undefined) {
+      let color = colors.get(tint);
+      if (!color) { color = new T.Color(tint); colors.set(tint, color); }
+      batch.setColorAt(batch.count, color);
+    }
     batch.count++;
   }
 
@@ -237,7 +378,7 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
     if (type === "soul") {
       let souls = 0;
       for (let i = 0; i < words.length; i++) if (words[i].type === "soul") souls++;
-      if (souls >= 5) return;
+      if (souls >= 3) return;
     }
     tempGlyph.set(x, y, z).project(camera);
     if (tempGlyph.z > 1 || Math.abs(tempGlyph.x) > 1.1 || Math.abs(tempGlyph.y) > 1.1) return;
@@ -246,13 +387,12 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
         if (w.type === "soul" || w.t < .52) continue;
         project.set(w.x, w.y, w.z).project(camera);
         if (Math.abs(tempGlyph.x - project.x) * viewW < 144 && Math.abs(tempGlyph.y - project.y) * viewH < 104) {
-          setNodeText(w.node, Number(w.node.textContent) + value);
+          w.value += value;
           return;
         }
       }
     }
-    const node = acquireWordNode(type, value);
-    words.push({ node, x, y, z, e, type, t: type === "soul" ? 1.23 : .78 });
+    if (words.length < LIMIT) words.push({ x, y, z, e, type, value, t: type === "soul" ? .6 : .78 });
   }
 
   function react(event, b) {
@@ -264,6 +404,11 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
       afterglow.opacity = b.slow ? .46 : .24;
     }
     if (event.type === "impact") zones.impact(event.cast);
+    if (!reduced.matches && (event.type === "hurt" || event.type === "perfect")) {
+      const dodge = event.type === "perfect";
+      vignette = { color: dodge ? "#6beeff" : event.armored ? "#e8b95a" : "#c4271b",
+        alpha: dodge ? .6 : .68, width: dodge || event.armored ? .04 : .05, duration: dodge ? .37 : .34, age: 0 };
+    }
     if (event.type === "hurt" || event.type === "echo") kick = event.armored ? .08 : .14;
     if (event.type === "land" && event.bell.heavy) kick = .21;
     if (event.type !== "slash") return;
@@ -272,14 +417,14 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
     const heavyHit = move.arc === -1 || move.damage >= 100 || beam;
     if (hits.length) {
       kick = shot ? .03 : heavyHit ? .14 : .074;
-      flash = shot ? .03 : heavyHit ? .095 : .05;
+      if (!reduced.matches) impactFlash = shot ? .03 : heavyHit ? .095 : .05;
     }
     hits.forEach((e, i) => {
       for (const w of words) if (w.e === e) w.t = 0;
       if (e.hp > 0 && i < 10 && move.name !== "ult") glyph(e, 1.8, Math.round(e.damage), heavyHit ? "critical" : "hit");
       if (e.hp <= 0) {
         if (e.id === GOAL) lastBell = e;
-        flying.push({ ...e, age: 0 });
+        if (!reduced.matches) flying.push({ ...e, age: 0 });
         if (e.delusion) glyph(e, 1.1, e.delusion, "soul");
       }
     });
@@ -287,28 +432,36 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
 
   batches.push(floorShadow, eyes);
 
-  function frame(b, dt, yaw, pitch, finale = 0, preview = false) {
+  function frame(b, dt, yaw, pitch, finale = 0, title = null) {
+    // Fix the battle budget on entry. A resize event is the only change during play.
     if (previous !== b) {
+      inBattle = !title;
       setHero(b.heroId);
       look.set(b.x, 1.12, b.z);
       hero.root.rotation.y = b.facing;
       hero.lastMove = hero.from = hero.shown = undefined;
-      for (const w of words) releaseWordNode(w.node);
       vfx.clear();
       flying.length = words.length = 0;
       if (ghostActive) { ghostRig.root.visible = false; ghostActive = false; }
       zones.clear();
-      kick = flash = 0;
+      kick = 0;
+      impactFlash = 0;
+      vignette = null;
       lastBell = null;
       chime = null;
       previous = b;
       resize();
       distance = camera.aspect < .87 ? 10 : 8.1;
     }
+    if (!title && camera.view?.enabled) {
+      camera.fov = camera.aspect < .87 ? 72 : 58;
+      camera.clearViewOffset();
+    }
+    if (title && title.turn) hero.root.rotation.y = b.facing;
     const cutIn = b.move?.name === "ult" && b.move.age < b.move.windup;
     if (finale && finale < .75) dt *= .55;
-    pose(hero, b, dt, finale);
-    const crowd = Math.min(1, b.enemies.length / 22);
+    pose(hero, b, dt, finale, title);
+    const crowd = title ? 0 : Math.min(1, b.enemies.length / 22);
     const targetDistance = camera.aspect < .87 ? 10 + crowd * 3 : 8.1 + crowd * 2.3;
     distance += (targetDistance - distance) * (1 - Math.exp(-dt * 3));
     let zoom = reduced.matches || finale ? 0 : b.sprint * 2.4;
@@ -328,18 +481,18 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
       lift += 3.62 * k * (1 - pull);
       if (t >= 1.35 || finale >= .6) chime = null;
     }
-    const result = T.MathUtils.smoothstep(finale, .78, 1.67);
+    const result = reduced.matches ? Number(finale >= 2.3) : T.MathUtils.smoothstep(finale, .78, 1.67);
     const portrait = camera.aspect < .87;
     const panel = viewH <= 500 && camera.aspect > 1 ? T.MathUtils.smoothstep(finale, 1.85, 2.3) : 0;
     if (result) {
       pitch += (.11 - pitch) * result;
-      zoom += ((portrait ? 4.8 : 3.32) - distance) * result;
+      zoom += ((portrait ? PORTRAIT[b.heroId][0] * (b.heroId === "kitsune" ? 2.08 : 1.72) : 3.32) - distance) * result;
       zoom += panel * Math.max(0, 2.1 - camera.aspect) * 3;
       const turn = b.facing + .36 - yaw;
       yaw += Math.atan2(sin(turn), cos(turn)) * result;
-      lift += result * (portrait ? -1.45 : -.15);
+      lift += result * (portrait ? PORTRAIT[b.heroId][0] * .49 - 1.25 : -.15);
     }
-    const follow = 1 - Math.exp(-dt * 13);
+    const follow = title ? 0 : 1 - Math.exp(-dt * 13);
     const edge = 1 - .1 * T.MathUtils.smoothstep(Math.hypot(b.x, b.z), 10, 14) * (1 - result);
     look.x += (b.x * edge - look.x) * follow;
     look.z += (b.z * edge - look.z) * follow;
@@ -349,25 +502,55 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
     zoom -= focus * (portrait ? 2.8 : 2);
     const shake = reduced.matches ? 0 : kick;
     kick = Math.max(0, kick - dt * .96);
-    flash = Math.max(0, flash - dt);
     const h = (distance + zoom) * cos(pitch);
     const nowMs = shake || (b.freeze && !reduced.matches) || flying.length ? performance.now() : 0;
     camera.position.set(look.x + sin(yaw) * h + shake * sin(nowMs * .091),
       look.y + (distance + zoom) * sin(pitch) + shake * cos(nowMs * .082), look.z + cos(yaw) * h);
-    const offset = portrait ? 0 : Math.min(.92, .46 * camera.aspect) * result;
-    camera.lookAt(look.x + offset * cos(yaw), look.y + lift, look.z - offset * sin(yaw));
+    camera.lookAt(look.x, look.y + lift, look.z);
+    if (result && (portrait || viewW >= 1100)) {
+      const fox = portrait && b.heroId === "kitsune";
+      const offset = portrait ? (fox ? -.068 * viewW : 0) : viewW / 2 - Math.min(460, viewW * .34);
+      camera.setViewOffset(viewW, viewH, offset * result,
+        portrait ? viewH * (fox ? .267 : .245) * result : 0, viewW, viewH);
+    }
     if (focus) {
       camera.position.x += (lastBell.x - look.x) * focus;
       camera.position.z += (lastBell.z - look.z) * focus;
     }
-    if (panel) camera.translateX(panel * Math.min(1.28, Math.max(0, 3.1 - camera.aspect)));
-    if (preview) {
-      const [top, radius] = PORTRAIT[b.heroId];
-      camera.position.set(0, top * .49 + .26, Math.max(top * 2.12, radius * 3.8 / camera.aspect));
-      camera.lookAt(0, top * .49, 0);
+    if (panel && viewW >= 800 && viewW < 1100) camera.setViewOffset(viewW, viewH, .294 * viewW * panel, 0, viewW, viewH);
+    else if (panel) camera.translateX(panel * Math.min(1.28, Math.max(0, 3.1 - camera.aspect)));
+    if (title) {
+      const [height, radius] = PORTRAIT[b.heroId];
+      const k = title.turn, idle = 1 - k;
+      title.portrait = portrait;
+      title.wide = viewH <= 500 && camera.aspect >= 2;
+      // A wider portrait lens keeps the striker in frame at the same projected hero height.
+      const titleFov = portrait ? 68 : 35;
+      const target = portrait ? height * ({ kitsune: 1.78, oni: 1.59, tengu: 1.72, miko: 1.38 })[b.heroId]
+        : Math.max(height * 2.12, radius * 3.8 / camera.aspect);
+      if (title.id !== b.heroId) {
+        title.fromTop = title.top ?? height;
+        title.fromDepth = title.depth ?? target;
+        title.blend = reduced.matches || !title.id ? .24 : 0;
+        title.id = b.heroId;
+      }
+      const blend = T.MathUtils.smoothstep(title.blend, 0, .24);
+      title.blend += dt;
+      const top = title.top = T.MathUtils.lerp(title.fromTop, height, blend);
+      const depth = title.depth = T.MathUtils.lerp(title.fromDepth, target, blend);
+      const orbit = -1.25 * sin(k * Math.PI);
+      title.metresPerPixel = 29.4 * Math.tan(titleFov * Math.PI / 360) / viewH;
+      const reach = (depth * (1 - (title.push || 0)) + title.dz + .6 * title.intro) * idle + h * k;
+      camera.position.set(sin(orbit) * reach,
+        (top * .49 + .26) * idle + camera.position.y * k, cos(orbit) * reach);
+      camera.lookAt(0, top * .49 * idle + (look.y + lift) * k, 0);
+      camera.fov = titleFov * idle + (portrait ? 72 : 58) * k;
+      camera.setViewOffset(viewW, viewH, portrait ? 0 : -.19 * viewW * idle,
+        portrait ? (b.heroId === "miko" ? .197 : b.heroId === "oni" ? .123 : .157) * viewH * idle : 0, viewW, viewH);
     }
     camera.updateMatrixWorld();
-    environment(dt * (b.slow ? .2 : 1), camera, finale, b.slow, hero.root.position, b.enemies[0]?.drop && b.enemies[0].heavy, lastBell);
+    frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    environment(dt * (b.slow ? .2 : 1), camera, finale, b.slow, hero.root.position, b.enemies[0]?.drop && b.enemies[0].heavy, lastBell, reduced.matches, frustum, title, hero);
     for (const batch of batches) batch.count = 0;
     zones.frame(b, dt);
     if (ghostActive) {
@@ -382,9 +565,8 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
         project.set(b.x + sin(b.aim) * depth, b.target?.heavy ? 1.78 : 1.24, b.z + cos(b.aim) * depth).project(camera);
         const y = (1 - project.y) * 50;
         const obscured = Math.abs(project.x) < .09 && y > 34;
-        reticle.style.top = (obscured ? 34 : y) + "%";
+        reticle.style.transform = `translate(${(project.x + 1) * viewW / 2 - 22}px,${(obscured ? 34 : y) * viewH / 100 - 22}px) rotate(45deg)`;
         reticle.classList.toggle("locked", !!b.target);
-        reticle.style.left = (project.x + 1) * 50 + "%";
       }
     }
     const shadow = 1 - hero.root.position.y * .14;
@@ -402,42 +584,85 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
       const hide = !lastBell && (depth > h * .58 || (depth > -.16 && lateral < scale * 1.12 + .21) || (e.drop && depth > 0));
       const group = bells[e.kind];
       const batch = hide ? group.near : group.body;
+      const sx = scale / Math.sqrt(stretch);
+      // A cast can extend on-screen even when its bell is completely outside the frustum.
+      if (e.offscreen) {
+        bounds.copy(group.sphere);
+        bounds.center.multiply(scaleVector.set(sx, scale * stretch, sx)).applyEuler(angles.set(bp, angle, roll));
+        bounds.center.x += x;
+        bounds.center.y += y;
+        bounds.center.z += z;
+        bounds.radius = (bounds.radius + .15) * Math.max(sx, scale * stretch);
+        if (!frustum.intersectsSphere(bounds)) return false;
+      }
       if (e.kind === "fan") {
         const opening = batch.geometry.getAttribute("opening");
         opening.setX(batch.count, e.impact ? 1 - T.MathUtils.smoothstep(e.impact.age, .12, .32) : charge * .32);
       }
-      const sx = scale / Math.sqrt(stretch);
       imprint(batch, x, y, z, sx, scale * stretch, sx, bp, angle, roll, e.heavy && e.exposed && e.hp > e.guard ? 0x80ffda : e.tint);
+      const mouth = e.kind === "fan" && e.impact;
+      if ((e.heavy && words.length) || charge > 0) {
+        const front = e.kind === "line" ? .88 : e.kind === "circle" ? 1.14 : 1;
+        const height = e.kind === "line" ? 1.18 : e.kind === "circle" ? .81 : 1;
+        project.set(0, (mouth ? .59 : 1.49) * height, .72 * front).applyMatrix4(matrix);
+      }
+      if (e.heavy && words.length) {
+        tempGlyph.copy(project).project(camera);
+        if (tempGlyph.z <= 1) faces.push({ x: (tempGlyph.x + 1) * viewW / 2, y: (1 - tempGlyph.y) * viewH / 2 });
+      }
       if (hide) return;
       if (Math.hypot(x - b.x, z - b.z) < 6) {
         group.ink.setMatrixAt(group.ink.count++, matrix);
       }
       if (charge > 0) {
-        const height = e.kind === "line" ? 1.18 : e.kind === "circle" ? .81 : 1;
-        const front = e.kind === "line" ? .88 : e.kind === "circle" ? 1.14 : 1;
-        const mouth = e.kind === "fan" && e.impact;
-        project.set(0, (mouth ? .59 : 1.49) * height, .72 * front).applyMatrix4(matrix);
         const size = scale * (.35 + .8 * charge);
         imprint(eyes, project.x, project.y, project.z, size, size * (mouth ? .83 : .55), 1, 0, 0, 0,
           e.stun ? 0xffffbc : 0xff5324, camera.quaternion);
       }
     }
 
-    let warningCount = 0;
+    if (!title || dirty) clearLabels();
+    // Paint short-lived flashes with the damage numbers, avoiding a HUD restyle per frame.
+    if (impactFlash > 0) {
+      labels.fillStyle = "#fff";
+      labels.globalAlpha = 2.2 * impactFlash;
+      labels.fillRect(0, 0, viewW, viewH);
+      labels.globalAlpha = 1;
+      impactFlash -= dt;
+      dirty = true;
+    }
+    if (vignette) {
+      const v = vignette, depth = viewW * v.width;
+      labels.save();
+      labels.globalAlpha = v.alpha * (1 - v.age / v.duration) ** 3;
+      for (let i = 0; i < 4; i++) {
+        const width = i % 2 ? viewH : viewW;
+        const gradient = labels.createLinearGradient(0, 0, 0, depth);
+        gradient.addColorStop(0, v.color);
+        gradient.addColorStop(1, v.color + "00");
+        labels.fillStyle = gradient;
+        labels.fillRect(0, 0, width, depth);
+        labels.translate(width, 0);
+        labels.rotate(Math.PI / 2);
+      }
+      labels.restore();
+      if ((v.age += dt) >= v.duration) vignette = null;
+      dirty = true;
+    }
     for (const e of b.enemies) {
       const point = bellPose(e, b.enemyTime);
       project.set(point.x, point.y + 1, point.z).project(camera);
       e.offscreen = project.z > 1 || project.z < -1 || Math.abs(project.x) > 1 || Math.abs(project.y) > 1;
       if (e.cast && e.offscreen) {
         const behind = project.z > 1;
-        warning(warningCount++, behind ? -project.x : project.x, behind ? -Math.abs(project.y) : project.y, e.cast.remaining);
+        warning(behind ? -project.x : project.x, behind ? -Math.abs(project.y) : project.y, e.cast.remaining);
       }
-      const scale = e.heavy ? 1.14 : .72;
+      const scale = (e.heavy ? 1.14 : .72) * (title ? T.MathUtils.smoothstep(title.turn, .58, .96) : 1);
+      if (!scale) continue;
       if (b.freeze && e.stun && !reduced.matches) point.x += .026 * sin(nowMs * .14);
-      drawBell(e, point, scale);
+      if (drawBell(e, point, scale) === false) continue;
       imprint(floorShadow, point.x, .019, point.z, scale * 3.1, scale * 2.3, 1, -Math.PI / 2, 0, 0);
     }
-    for (let i = warningCount; i < warnings.length; i++) warnings[i].hidden = true;
     for (let i = flying.length - 1; i >= 0; i--) {
       const e = flying[i];
       e.age += dt;
@@ -450,42 +675,12 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
       }, e.heavy ? 1.14 : .72);
     }
 
-    vfx.frame(b, dt, camera, hero);
+    vfx.frame(b, dt, camera, hero, title);
 
     if (words.length) {
-      const labels = [];
-      const width = viewW, height = viewH;
-      const font = T.MathUtils.clamp(Math.min(width * .021, height * .038), 20, 36);
-      words.sort((a, c) => Number(a.type !== "soul") - Number(a.type !== "soul") || c.t - a.t);
-      for (let i = 0; i < words.length; i++) {
-        const w = words[i];
-        w.t -= dt;
-        const name = w.type === "soul";
-        if (w.t <= 0 || (b.cleared && !name)) { releaseWordNode(w.node); words.splice(i--, 1); continue; }
-        project.set(w.x, w.y + (name ? (1.08 - w.t) * 2.35 : .85 - w.t), w.z).project(camera);
-        const half = name ? font * (.54 * w.node.textContent.length + .4) : font * 2;
-        const x = T.MathUtils.clamp((1 + project.x) * width / 2, half, width - half);
-        const y = (1 - project.y) * height / 2;
-        const line = font * 1.55;
-        const overlaps = top => labels.some(l => Math.abs(x - l.x) < half + l.half && Math.abs(top - l.top) < line - .1);
-        let top = y;
-        if (name) {
-          const base = Math.max(5 * line + 55, height * .42);
-          const row = w.row ?? T.MathUtils.clamp(Math.round((base - y) / line), 0, 4);
-          top = base - line * row;
-          while (overlaps(top)) top -= line;
-          if (top < base - 4 * line - .1) {
-            top = base;
-            while (overlaps(top)) top -= line;
-          }
-          w.row = Math.round((base - top) / line);
-        } else if (overlaps(top)) {
-          releaseWordNode(w.node); words.splice(i--, 1); continue;
-        }
-        labels.push({ x, top, half });
-        w.node.style.transform = `translate(-50%,-50%) translate(${x}px,${top}px) scale(${name ? 1 : 1 + Math.max(0, w.t - .6) * 2})`;
-        w.node.style.opacity = project.z > 1 || (name && w.t > 1.08) ? 0 : Math.min(1, w.t * 3);
-      }
+      project.set(b.x, 1, b.z).project(camera);
+      faces.push({ x: (1 + project.x) * viewW / 2, y: (1 - project.y) * viewH / 2 });
+      drawWords(dt, b.cleared, portrait);
     }
 
     for (const batch of batches) {
@@ -511,200 +706,91 @@ export function createView(canvas, initialHero = DEFAULT_HERO) {
       }
     }
 
-    if (flashEl) {
-      const mode = reduced.matches ? "" : cutIn ? "cutin" : flash > .005 ? "hit" : "";
-      const opacity = mode === "cutin" ? "0.2" : mode === "hit" ? (flash * 2.2).toFixed(3) : "0";
-      if (mode !== lastFlashMode) {
-        flashEl.className = mode;
-        lastFlashMode = mode;
-      }
-      if (opacity !== lastFlashOpacity) {
-        flashEl.style.opacity = opacity;
-        lastFlashOpacity = opacity;
-      }
-    }
-
+    flashEl?.classList.toggle("cutin", !!cutIn && !reduced.matches);
     renderer.render(scene, camera);
   }
 
-  const allTextures = [glow, ...environment.textures, ...vfx.textures];
-  let compiledGroups = 0;
-
-  const compileGroups = [
-    () => [hero.root, ...environment.warmObjects],
-    () => [...batches, zones.batch, ghostRig.root],
-    () => [...vfx.warmObjects],
-  ];
-
-  async function precompileGroup(index) {
-    if (index < compiledGroups) return;
-    compiledGroups = index + 1;
+  async function prepare() {
+    progress(.5);
     resize();
-    const list = compileGroups[index]();
-    const withGroupVisible = fn => {
-      const toggles = [];
-      for (const obj of list) {
-        if (!obj) continue;
-        const prevVis = obj.visible;
-        const prevCount = obj.isInstancedMesh ? obj.count : null;
+    const lights = scene.children.filter(o => o.isLight);
+    const scenery = scene.children.filter(o => !o.isLight && o.visible && o !== hero.root);
+    const groups = [scenery.slice(0, 1), scenery.slice(1, 4), scenery.slice(4), [hero.root, floorShadow], vfx.titleObjects];
+    const battle = [batches.slice(0, 6), [...batches.slice(6), zones.batch, ghostRig.root]];
+    for (let i = 0; i < vfx.warmObjects.length; i += 3) battle.push(vfx.warmObjects.slice(i, i + 3));
+    const batch = new T.Scene();
+    batch.fog = scene.fog;
+    const programs = [];
+    // Compile before showing the first frame. The shadow and striking ripple are
+    // already visible on a cold departure, before combat itself starts.
+    for (const group of [...groups, ...battle]) {
+      await nextFrame();
+      batch.children = group;
+      programs.push(renderer.compileAsync(batch, camera, scene));
+    }
+    progress(.62);
+    await Promise.all(programs);
+    for (const map of [glow, ...environment.textures]) await upload(map);
+    progress(.87);
+    camera.position.set(0, 6, 8);
+    camera.lookAt(0, 1, 0);
+    async function prime(group) {
+      await nextFrame();
+      const toggles = group.map(obj => [obj, obj.visible, obj.count]);
+      for (const [obj] of toggles) {
         obj.visible = true;
-        if (obj.isInstancedMesh && obj.count === 0) obj.count = 1;
-        toggles.push([obj, prevVis, prevCount]);
+        if (obj.isInstancedMesh && !obj.count) obj.count = 1;
       }
+      renderer.setScissorTest(true);
+      renderer.setScissor(0, 0, 1, 1);
       try {
-        return fn();
+        batch.children = [...lights, ...group];
+        renderer.render(batch, camera);
       } finally {
-        for (const [obj, prevVis, prevCount] of toggles) {
-          obj.visible = prevVis;
-          if (prevCount !== null) obj.count = prevCount;
+        renderer.setScissorTest(false);
+        for (const [obj, visible, count] of toggles) {
+          obj.visible = visible;
+          if (obj.isInstancedMesh) obj.count = count;
         }
       }
+    }
+    for (const group of groups) await prime(group);
+    progress(1);
+    await nextFrame();
+    return async () => {
+      // The first HUD layout and title render have their own frame.
+      await nextFrame();
+      for (const group of battle) await prime(group);
+      for (const map of vfx.textures) await upload(map);
     };
-    try {
-      const ready = withGroupVisible(() =>
-        typeof renderer.compileAsync === "function"
-          ? renderer.compileAsync(scene, camera)
-          : (renderer.compile(scene, camera), Promise.resolve())
-      );
-      await ready;
-      if (!previous && canvas.parentElement.id === "portrait") {
-        withGroupVisible(() => {
-          // Upload buffers while the preview is hidden. resize() restores the crop.
-          renderer.setScissor(0, 0, 1, 1);
-          camera.position.set(0, 6, 8);
-          camera.lookAt(0, 1, 0);
-          camera.updateMatrixWorld();
-          renderer.render(scene, camera);
-        });
-      }
-    } catch {}
   }
-
-  async function precompile() {
-    for (let i = compiledGroups; i < compileGroups.length; i++) {
-      await precompileGroup(i);
-    }
-  }
-
-  function initTextureSlice(start, count) {
-    const end = Math.min(allTextures.length, start + count);
-    for (let i = start; i < end; i++) {
-      try { renderer.initTexture(allTextures[i]); } catch {}
-    }
-    return end >= allTextures.length;
-  }
-
-  sharedView = { frame, react, resize, setHero, precompile, precompileGroup, initTextureSlice };
-  sharedViewCanvas = canvas;
-  return sharedView;
+  return { frame, react, resize, warmHero, prepare };
 }
 
-export function warmView(canvas, shouldPause, initialHero = DEFAULT_HERO) {
-  if (warmDone && sharedView && sharedViewCanvas === canvas) return warmPromise ?? Promise.resolve(sharedView);
-  if (warmRunning && sharedViewCanvas === canvas) return warmPromise;
-  sharedViewCanvas = canvas;
-  warmHeroId = initialHero;
-  warmRunning = true;
-  warmDone = false;
-  warmError = null;
-  warmStep = 0;
-  let texCursor = 0;
-
-  warmPromise = new Promise((resolve, reject) => {
-    warmResolve = resolve;
-    warmReject = reject;
-  });
-  warmPromise.catch(() => {});
-
-  const steps = [
-    () => { preloadSkies(); },
-    () => { bellGeometry("circle"); bellOutlineGeometry("circle"); },
-    () => { bellGeometry("line"); bellOutlineGeometry("line"); },
-    () => { bellGeometry("fan"); bellOutlineGeometry("fan"); },
-    () => { bellGeometry("donut"); bellOutlineGeometry("donut"); },
-    () => { bellGeometry("shrine"); lanternGeometry(); },
-    () => { halo(); warmCourtyardTexture(); },
-    () => { warmMistTexture(); warmSunTexture(); },
-    () => { warmEffectTexturesPart1(); },
-    () => { warmEffectTexturesPart2(); },
-    () => prepareHero(warmHeroId),
-    () => { createView(canvas, warmHeroId); },
-    () => {
-      if (!sharedView) return;
-      const done = sharedView.initTextureSlice(texCursor, 4);
-      texCursor += 4;
-      if (!done) warmStep--;
-    },
-    () => sharedView?.precompileGroup(0),
-    () => sharedView?.precompileGroup(1),
-    () => sharedView?.precompileGroup(2),
-  ];
-
-  function fail(err) {
-    warmError = err;
-    warmRunning = false;
-    warmUrgent = false;
-    warmStep = 0;
-    const rej = warmReject;
-    warmResolve = warmReject = null;
-    rej?.(err);
-  }
-
-  function finish() {
-    warmDone = true;
-    warmRunning = false;
-    warmUrgent = false;
-    const res = warmResolve;
-    warmResolve = warmReject = null;
-    res?.(sharedView);
-  }
-
-  function scheduleNext() {
-    setTimeout(pump, warmUrgent ? 0 : 4);
-  }
-
-  function pump() {
-    if (warmDone) { finish(); return; }
-    if (!warmUrgent && (shouldPause?.() || document.hidden)) {
-      setTimeout(pump, 100);
-      return;
-    }
-    if (warmStep >= steps.length) {
-      finish();
-      return;
-    }
+export function warmView(canvas, initialHero = DEFAULT_HERO) {
+  return warmPromise ??= (async () => {
+    canvas.width = innerWidth;
+    canvas.height = innerHeight;
+    progress(.08);
+    const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     try {
-      const result = steps[warmStep++]();
-      if (result && typeof result.then === "function") {
-        result.then(() => {
-          if (warmStep < steps.length) scheduleNext();
-          else finish();
-        }, fail);
-      } else if (warmStep < steps.length) {
-        scheduleNext();
-      } else {
-        finish();
-      }
-    } catch (err) {
-      fail(err);
+      renderer.debug.checkShaderErrors = false;
+      const view = await createView(initialHero, renderer, nextFrame().then(loadScenery));
+      const prepareEffects = await view.prepare();
+      view.effectsReady = prepareEffects();
+      return view;
+    } catch (error) {
+      renderer.dispose();
+      throw error;
     }
-  }
-  scheduleNext();
-  return warmPromise;
+  })().catch(error => {
+    warmPromise = undefined;
+    throw error;
+  });
 }
 
 export async function ensureViewReady(canvas, selectedHero = DEFAULT_HERO) {
-  // A hero picked a moment ago may still be in the worker; building it here would freeze the page.
-  const built = prepareHero(selectedHero);
-  if (!isViewReady(canvas)) {
-    if (warmError && sharedViewCanvas === canvas) {
-      const err = warmError;
-      warmError = null;
-      throw err;
-    }
-    warmUrgent = true;
-    await warmView(canvas, undefined, selectedHero);
-  }
-  await built;
-  return sharedView;
+  const view = await warmView(canvas, selectedHero);
+  await view.warmHero(selectedHero);
+  return view;
 }

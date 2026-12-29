@@ -23,16 +23,16 @@ const blend = (p, q, k) => { if (k) for (let n = 0; n < size; n++) p[n] = p[n] *
 
 const GUARD = {
   // Right foot drawn back, blade low.
-  kitsune: plan({ hips: [0, -.05, -.01], turn: [.02, -.42, 0], bend: [.09, .1, 0], look: [.02, 0, 0], R: [-.1, -.72, .3], r: [-.42, -.4, .3], L: [.06, -.7, .42], l: [.35, -.1, 0], curl: .35,
+  kitsune: plan({ hips: [0, -.05, -.01], turn: [.02, -.42, 0], bend: [.09, .1, 0], look: [.02, 0, 0], R: [-.1, -.72, .3], r: [-.42, -.4, .3], L: [-.16, -.67, .57], l: [.35, -.1, 0], curl: .52,
     F: [.13, 0, -.23, .62, 0], G: [.11, 0, .19, .12, 0] }),
   // Broad base, club on the shoulder.
-  oni: plan({ hips: [0, -.07, 0], turn: [.02, -.22, 0], bend: [.08, .1, 0], look: [.05, 0, 0], R: [.04, -.42, .5], r: [-3.05, .92, 0], L: [-.38, -.78, .24], l: [.5, -.05, 0], curl: .8, slip: -.06,
+  oni: plan({ hips: [0, -.07, 0], turn: [.02, -.22, -.035], bend: [.08, .1, .096], look: [.05, 0, 0], R: [-.09, -.2, .8], r: [-2.9, .72, 3.16], L: [0, -.70, .32], l: [.5, -.05, 0], curl: .8, slip: .075,
     F: [.27, 0, -.17, .55, 0], G: [.27, 0, .16, .35, 0] }),
   // Low and light, both blades down.
   tengu: plan({ hips: [0, -.085, .01], turn: [.1, -.3, 0], bend: [.17, .1, 0], look: [.0, 0, 0], R: [-.34, -.66, .3], r: [-.5, -.5, .3], L: [-.3, -.6, .42], l: [-.42, -.42, .3], curl: 1,
     F: [.13, 0, -.21, .5, 0], G: [.11, 0, .2, .15, 0] }),
   // Upright, staff planted beside her.
-  miko: plan({ hips: [0, -.012, 0], turn: [0, -.06, 0], bend: [.02, 0, 0], look: [.02, 0, 0], R: [-.3, -.6, .5], r: [0, 1.53, 0], L: [.3, -.55, .5], l: [.9, 0, 0], curl: .25, slip: -.17,
+  miko: plan({ hips: [0, -.012, 0], turn: [0, -.06, 0], bend: [.02, 0, 0], look: [.02, 0, 0], R: [-.3, -.6, .5], r: [0, 1.53, 0], L: [.52, -.48, .45], l: [.3, .08, 0], curl: .26, slip: -.17,
     F: [.075, 0, -.03, .16, 0], G: [.075, 0, .03, .12, 0] }),
 };
 
@@ -42,12 +42,16 @@ const RUN = {
   // Low sprint of a swordsman, blade trailing.
   kitsune: { lean: .4, R: [-.3, -.62, -.34], r: [-2.72, -.12, 0], pump: .46, cycle: 2.73, reach: 1.02, lift: .3, kick: .75, sway: 1, bob: .026, low: .055, wide: .068 },
   // Heavy tread: upright, rolling from side to side, free fist swinging wide.
-  oni: { lean: .2, R: [.04, -.4, .5], r: [-3.05, .8, 0], pump: .62, cycle: 2.6, reach: 1.08, lift: .22, kick: .42, sway: 1.7, bob: .05, low: .1, wide: .15 },
+  oni: { lean: .2, R: [-.3, .1, .6], r: [-2.8, .85, 3.1], pump: .62, cycle: 2.6, reach: 1.08, lift: .22, kick: .42, sway: 1.7, bob: .05, low: .1, wide: .15 },
   // Long gliding bounds, arms swept back like wings.
   tengu: { lean: .62, R: [-.42, -.6, -.34], r: [-2.68, .02, 0], L: [-.42, -.6, -.34], l: [-2.68, .02, 0], pump: 0, cycle: 3.35, reach: .98, lift: .36, kick: .95, sway: .5, bob: .045, low: .04, wide: .05 },
   // Quick small steps under a long skirt, staff held still.
-  miko: { lean: .15, R: [-.34, -.46, .42], r: [.22, .82, 0], pump: .16, cycle: 1.75, reach: .74, lift: .1, kick: .3, sway: .45, bob: .008, low: .035, wide: .06 },
+  miko: { lean: .15, R: [-.42, -.46, .44], r: [.45, 1.2, 0], pump: .16, cycle: 1.75, reach: .74, lift: .1, kick: .3, sway: .45, bob: .008, low: .035, wide: .06 },
 };
+
+// A lunge moves her feet like a run, but the staff is already tipping into the cut.
+const MIKO_STEP = { ...RUN.miko, R: [-.34, -.46, .42], r: [.22, .82, 0] };
+const READY = { ...GUARD, miko: plan({ L: [.3, -.55, .5] }, GUARD.miko) };
 
 const LUNGE = { F: [.13, 0, .4, .12, 0], G: [.15, 0, -.4, .6, .3] };
 // A quick light blow takes a short step, a crushing one the longest.
@@ -200,28 +204,43 @@ const twin = (p, apart) => {
   if (p[AT.L] > .4) p[AT.L + 1] = max(p[AT.L + 1], -.7);
   return p;
 };
+// Axial turns through load, impact and follow-through for the club's two-handed grip.
+const CLUB_ROLL = {
+  right: [1.6, 0, .55], left: [.5, -.05, .2], heavy: [1, .25, .3], thrust: [.85, -.15, -.3],
+  spin: [.1, 0, 0], scoop: [0, .55, 3.1], mow: [.2, 0, 0], dive: [.4, .3, 0], raise: [.5, 2.75, 2.25],
+};
 const keys = {};
 for (const id in GUARD) {
   keys[id] = {};
-  for (const name in CUTS) keys[id][name] = CUTS[name].map(k => {
-    const p = plan({ look: [0, 0, 0], hold: 0, ...k }, GUARD[id]);
+  for (const name in CUTS) keys[id][name] = CUTS[name].map((k, phase) => {
+    const p = plan({ look: [0, 0, 0], hold: 0, ...k }, READY[id]);
     if (id === "oni") {
       // The club needs both hands and a wider base.
       // Drawn back past the right shoulder the grip is out of the left hand's reach: it joins on the way down.
-      if (!["cast", "heavy"].includes(name)) p[AT.hold] = name === "right" && k === CUTS[name][0] ? .4 : 1;
-      if (name === "right" && k === CUTS[name][2]) p[AT.R + 2] = .7;
+      if (!["cast", "heavy"].includes(name)) p[AT.hold] = name === "right" && phase === 0 ? .4 : 1;
+      if (name === "right" && phase === 2) p[AT.R + 2] = .7;
+      if (name !== "cast") p[AT.slip] = -.06;
       p[AT.F] += .07; p[AT.G] += .07; p[AT.hips + 1] -= .02;
       // The club stays on the shoulder while the free hand throws.
-      if (name === "cast") { plan2(p, "R", ...GUARD.oni.slice(AT.R, AT.R + 3)); plan2(p, "r", GUARD.oni[AT.r] + p[AT.turn + 1] + p[AT.bend + 1], .95, 0); }
+      if (name === "cast") { plan2(p, "R", ...GUARD.oni.slice(AT.R, AT.R + 3)); p[AT.R] -= .12; plan2(p, "r", GUARD.oni[AT.r] + p[AT.turn + 1] + p[AT.bend + 1], .75, 3.16); }
       // The iron is readied upright beside the right ear, so his own arms never hide his face.
-      if (k === CUTS[name][0] && ["chop", "stomp", "dive"].includes(name)) { plan2(p, "R", -.16, name === "chop" ? .5 : .62, .3); plan2(p, "r", -.25, 1.8, 0); }
-      if (name === "heavy" && k === CUTS[name][0]) { plan2(p, "R", -.95, .34, .25); plan2(p, "r", -2.5, .8, 0); }
-      if (name === "raise" && k !== CUTS[name][0]) { p[AT.hold] = 0; p[AT.curl] = 1; plan2(p, "R", -.1, .92, .16); plan2(p, "L", -.62, -.3, .3); }
-      if (name === "scoop" && k === CUTS[name][2]) { p[AT.hold] = 0; p[AT.curl] = 1; }
+      if (phase === 0 && ["chop", "stomp", "dive"].includes(name)) {
+        if (name === "dive") { plan2(p, "R", -.42, .62, .42); p[AT.hold] = .5; }
+        else plan2(p, "R", -.16, name === "chop" ? .5 : .62, .3);
+        plan2(p, "r", -.25, 1.8, 0);
+      }
+      if (name === "right" && phase === 0) plan2(p, "R", -.38, .3, .4);
+      // Keep the left elbow wide until the butt swings into reach.
+      if (name === "thrust" && phase === 0) { plan2(p, "R", -.15, -.5, .35); plan2(p, "r", -1, .2); plan2(p, "L", -.4, -.38, .08); p[AT.hold] = .4; }
+      if (name === "heavy" && phase === 0) { plan2(p, "R", -.95, .34, .25); plan2(p, "r", -2.5, .8, 0); }
+      if (name === "raise" && phase === 0) { plan2(p, "R", .3, -.45, .78); plan2(p, "r", .1, -.45); plan2(p, "L", -.42, -.35, .18); }
+      if (name === "raise" && phase !== 0) { p[AT.hold] = 0; p[AT.curl] = 1; plan2(p, "R", -.1, .92, .14); plan2(p, "L", -.62, -.3, .3); }
+      if (name === "scoop" && phase === 2) { p[AT.hold] = 0; p[AT.curl] = 1; plan2(p, "R", -.45, .56, .56); plan2(p, "r", -1.2, .7); }
+      if (CLUB_ROLL[name]) p[AT.r + 2] = CLUB_ROLL[name][phase];
       // It takes the whole back to start the iron moving, and to stop it.
-      if ((name === "mow" || name === "spin") && k === CUTS[name][0]) plan2(p, "R", -.2, name === "mow" ? -.4 : -.25, .6);
-      if (name === "left" && k === CUTS[name][2]) { p[AT.turn + 1] = -.12; p[AT.bend + 1] = -.2; plan2(p, "R", -.42, -.3, .62); }
-      else if (name !== "raise" && name !== "cast" && k !== CUTS[name][1]) { p[AT.hips + 1] -= .05; p[AT.turn + 1] *= 1.3; p[AT.bend + 1] *= 1.15; }
+      if ((name === "mow" || name === "spin") && phase === 0) plan2(p, "R", -.2, name === "mow" ? -.4 : -.25, .6);
+      if (name === "left" && phase === 2) { p[AT.turn + 1] = -.12; p[AT.bend + 1] = -.2; plan2(p, "R", -.24, -.3, .7); p[AT.r] = -2; }
+      else if (name !== "raise" && name !== "cast" && phase !== 1) { p[AT.hips + 1] -= .05; p[AT.turn + 1] *= 1.3; p[AT.bend + 1] *= 1.15; }
     }
     // His long sleeve would cover the mask, so the free arm balances instead.
     if (id === "kitsune" && name === "chop" && k === CUTS[name][0]) { p[AT.hold] = 0; plan2(p, "L", -.12, -.3, .72); }
@@ -275,11 +294,11 @@ keys.tengu.left = keys.tengu.right.map((p, n) => {
 });
 
 const DASH = plan({ hips: [0, -.27, .06], turn: [.42, -.5, 0], bend: [.4, -.12, 0], look: [-.05, 0, 0], F: [.12, .02, -.62, .3, .95], G: [.11, 0, .42, .05, 0] });
-const SWEPT = { kitsune: { R: [-.35, -.42, -.55], r: [-2.8, .06, 0], L: [-.4, -.3, -.5], curl: .5 }, oni: { R: [-.3, -.5, .3], r: [-2.8, .3, 0], L: [-.5, -.4, .2], curl: 1 },
-  tengu: { R: [-.45, -.35, -.55], r: [-2.75, .1, 0], L: [-.45, -.35, -.55], l: [-2.75, .1, 0], curl: 1 }, miko: { R: [-.5, -.55, .1], r: [-.55, .12, 0], L: [-.36, -.74, -.3], curl: .3 } };
-const FALL = { kitsune: { R: [-.55, -.2, .25], r: [-1.1, .25, 0], L: [-.7, .05, .2], curl: .1 }, oni: { R: [-.3, .2, .4], r: [-2.6, .8, 0], L: [-.7, .0, .3], curl: .6 },
-  tengu: { R: [-.65, -.05, .1], r: [-1.5, .15, 0], L: [-.65, -.05, .1], l: [-1.5, .15, 0], curl: 1 }, miko: { R: [-.45, -.1, .4], r: [.05, 1.2, 0], L: [-.65, .05, .3], curl: 0 } };
-const KNEEL = { kitsune: { r: [-.3, -.42, 0] }, oni: { R: [-.1, -.5, .5], r: [-.25, 1.1, 0] }, tengu: { hips: [0, -.52, -.05], r: [-.5, -.3, 0], l: [-.5, -.3, 0], curl: 1 }, miko: { hips: [0, -.3, -.03], R: [-.1, -.3, .6], r: [0, 1.35, 0], F: [.09, 0, -.24, .1, .7] } };
+const SWEPT = { kitsune: { R: [-.35, -.42, -.55], r: [-2.8, .06, 0], L: [-.4, -.3, -.5], curl: .5 }, oni: { slip: .07, R: [-.45, -.18, .39], r: [-2.83, .54, 1.8], L: [-.5, -.4, .2], curl: 1 },
+  tengu: { R: [-.45, -.35, -.55], r: [-2.75, .1, 0], L: [-.45, -.35, -.55], l: [-2.75, .1, 0], curl: 1 }, miko: { R: [-.57, -.39, .64], r: [-.16, 1.4, 0], L: [-.36, -.74, .2], curl: .3 } };
+const FALL = { kitsune: { R: [-.55, -.2, .25], r: [-1.1, .25, 0], L: [-.7, .05, .2], curl: .1 }, oni: { slip: .07, R: [-.3, .25, .55], r: [-2.8, .85, 3.1], L: [-.7, .0, .3], curl: .6 },
+  tengu: { R: [-.65, -.05, .1], r: [-1.5, .15, 0], L: [-.65, -.05, .1], l: [-1.5, .15, 0], curl: 1 }, miko: { R: [-.45, -.1, .5], r: [-.45, 1.7, 0], L: [-.65, .05, .3], curl: 0 } };
+const KNEEL = { kitsune: { r: [-.3, -.42, 0] }, oni: { slip: -.06, R: [-.1, -.5, .5], r: [-.25, 1.1, 0] }, tengu: { hips: [0, -.52, -.05], r: [-.5, -.3, 0], l: [-.5, -.3, 0], curl: 1 }, miko: { hips: [0, -.3, -.03], R: [-.61, -.3, .61], r: [0, 1.55, 0], F: [.09, 0, -.3, .1, .8], G: [.08, 0, 0, .1, 0] } };
 const dashes = {}, falls = {}, knees = {};
 for (const id in GUARD) {
   dashes[id] = plan(SWEPT[id], plan({}, DASH));
@@ -290,7 +309,7 @@ for (const id in GUARD) {
 // Victory: `up` is a salute that rises and settles once.
 const WIN = {
   kitsune: up => ({ hips: [0, -.015, 0], turn: [0, -.28, 0], bend: [-.05, .1 + .2 * up, 0], look: [-.06, .1, .04], R: [-.42, -.66 + .95 * up, .3 + .2 * up], r: [-.95 + .5 * up, -.5 + 1.75 * up, 0], L: [-.02, -.74, .3], l: [.5, 0, 0], curl: .8, F: [.12, 0, -.08, .55, 0], G: [.1, 0, .1, .15, 0] }),
-  oni: up => ({ hips: [0, -.03, 0], turn: [0, 0, 0], bend: [.02 - .16 * up, 0, 0], look: [.03 - .3 * up, 0, 0], R: [.36, -.47, .62], r: [0, -1.55, 0], hold: 1, curl: 1, F: [.3, 0, -.02, .5, 0], G: [.3, 0, .02, .5, 0] }),
+  oni: up => ({ hips: [0, -.16, 0], turn: [0, 0, 0], bend: [.02 - .16 * up, 0, 0], look: [.03 - .3 * up, 0, 0], R: [.36, -.48, .7], r: [.1, -1.54, 3], slip: -.06, hold: 1, curl: 1, F: [.36, 0, -.02, .5, 0], G: [.36, 0, .02, .5, 0] }),
   tengu: up => ({ hips: [0, -.02, 0], turn: [0, -.12, 0], bend: [-.04 - .08 * up, 0, 0], look: [-.05, .06, 0], R: [-.34 - .18 * up, -.66 + .86 * up, .3 + .12 * up], r: [-.9 + .15 * up, -.4 + 1.1 * up, 0], L: [-.34 - .18 * up, -.66 + .86 * up, .3 + .12 * up], l: [-.9 + .15 * up, -.4 + 1.1 * up, 0], curl: 1, F: [.12, 0, -.07, .4, 0], G: [.1, 0, .08, .2, 0] }),
   miko: up => ({ hips: [0, -.01, 0], turn: [0, -.05, 0], bend: [-.02, .05, .02], look: [-.02, .08, .1], R: [-.3, -.6 + .16 * up, .5], r: [0, 1.54, 0], L: [-.42, -.12 + .32 * up, .5], l: [1.2, .35, 0], curl: .05, F: [.07, 0, -.03, .16, 0], G: [.07, 0, .03, .1, 0] }),
 };
@@ -413,7 +432,7 @@ const three = (p, a, b, c, d) => {
   return p;
 };
 
-export function pose(rig, b, dt, finale = 0) {
+export function pose(rig, b, dt, finale = 0, title = null) {
   const { heroId, anatomy: a, root, hips, spine, chest, neck, head, limbs, sword, blade, sword2, blade2 } = rig;
   const motion = b.move, t = b.elapsed, weight = heroId === "oni" ? 1.25 : heroId === "tengu" ? .76 : 1;
   const legs = (a.thigh + a.shin) / .822, arms = a.upper + a.fore, guard = GUARD[heroId];
@@ -439,10 +458,21 @@ export function pose(rig, b, dt, finale = 0) {
   const now = rig.scratch ??= guard.slice();
   for (let n = 0; n < size; n++) now[n] = guard[n];
   now[AT.hips + 1] += .006 * breath; now[AT.bend] += .018 * breath; now[AT.R + 1] += .012 * breath; now[AT.L + 1] += .014 * sin(t * 3 / weight - .5);
-  now[AT.r + 1] += .02 * sin(t * 1.7) * (heroId === "miko" ? .2 : 1); now[AT.look + 1] += .05 * sin(t * .9);
+  now[AT.look + 1] += .05 * sin(t * .9);
+  if (heroId === "oni") {
+    // The club settles a beat after the chest. Counter-rotate the grip about the shoulder.
+    const dip = sin((t - .12) * 3 / weight);
+    now[AT.r + 1] += .021 * dip;
+    now[AT.R + 1] += .43 * brace + .055 - .025 * dip;
+  } else now[AT.r + 1] += .02 * sin(t * 1.7) * (heroId === "miko" ? .2 : 1);
+  if (heroId === "miko") now[AT.r + 1] += .25 * brace;
+  if (title?.portrait) {
+    if (heroId === "kitsune") now[AT.r] = 0;
+    if (heroId === "tengu") now[AT.l + 1] = -1.35;
+  }
   if (running) {
     // The battle counts stride for a 2.732 m cycle.
-    const r = RUN[heroId], s = b.stride * 2.732 / r.cycle, m = rig.run ??= guard.slice(), swing = sin(s) * r.sway;
+    const r = heroId === "miko" && motion ? MIKO_STEP : RUN[heroId], s = b.stride * 2.732 / r.cycle, m = rig.run ??= guard.slice(), swing = sin(s) * r.sway;
     for (let n = 0; n < size; n++) m[n] = guard[n];
     plan2(m, "hips", .016 * swing, -r.low - r.bob * cos(2 * s), .03);
     plan2(m, "turn", r.lean * .35, -.15 * swing, -.045 * swing);
@@ -456,6 +486,7 @@ export function pose(rig, b, dt, finale = 0) {
       const [z, y, pitch] = gait(a, r, k, s);
       plan2(m, k ? "G" : "F", r.wide / legs, y / legs, (z + .035) / legs, .06, pitch);
     }
+    if (r === RUN.miko) m[AT.L + 2] += .2;
     blend(now, m, running);
   }
   if (air) {
@@ -495,6 +526,8 @@ export function pose(rig, b, dt, finale = 0) {
     act[AT.hips + 1] -= .05 * charge;
     act[AT.R + 1] += .012 * charge * sin(t * 60);
     blend(now, act, amount);
+    // Let the free wrist arc above the sash as it crosses back from the far side.
+    if (heroId === "miko" && style === "scoop") now[AT.L + 1] += .34 * amount * (1 - amount);
     if (style === "spin" || style === "reel" || vfx === "flurry" && motion.arc === -1) {
       spin = TAU * ease(offset, -windup * .84, .018);
       if (motion.hits > 1) spin += TAU * ease(offset, .018, motion.hitInterval * (motion.hits - 1));
@@ -511,13 +544,20 @@ export function pose(rig, b, dt, finale = 0) {
     if (k && !motion?.contact) { blend(now, rig.from, k); spin += rig.fromSpin * k; } else rig.from = null;
   }
   const k = finale > 0 ? ease(finale, 0, .4) : 0;
+  const margin = heroId === "oni" ? .1 - .15 * k : .1;
   if (k) {
     const up = ease(finale, .32, .82) - ease(finale, .87, 1.36), win = plan({ hold: 0, ...WIN[heroId](up) }, guard);
+    if (heroId === "oni") win[AT.R + 1] -= .12 * up;
     win[AT.bend] += .015 * sin(finale * 4); win[AT.look + 1] += .035 * cos(finale * 3);
     blend(now, win, k);
     root.position.y *= 1 - k;
     root.rotation.y += Math.atan2(sin(b.facing - root.rotation.y), cos(b.facing - root.rotation.y)) * k;
     spin = Math.atan2(sin(spin), cos(spin)) * (1 - k);
+  }
+  // Let the free hand lift off the staff before following the elbow.
+  if (heroId === "miko" && rig.shown && !motion && !finale) {
+    const follow = 1 - Math.exp(-dt * 36);
+    for (let i = AT.L; i < AT.L + 3; i++) now[i] = mix(rig.shown[i], now[i], follow);
   }
   const shown = rig.shown ??= now.slice();
   for (let n = 0; n < size; n++) shown[n] = now[n];
@@ -562,7 +602,7 @@ export function pose(rig, b, dt, finale = 0) {
 
   // Arms. The weapon hand is solved first so the free hand can close on the same grip.
   // A half-closed grip would drag the free hand past the face, so it commits late.
-  const hold = rig.hold = ease(g("hold"), .6, .9);
+  const hold = rig.hold = heroId === "oni" ? ease(g("hold"), .75, .97) : ease(g("hold"), .6, .9);
   let slide = 0;
   for (const k of [0, 1]) {
     const limb = limbs[k], { i, clav, arm, hand, cap, roll, wrist, curl, grip, tip, thumb, plate } = limb, n = k ? "L" : "R", armed = !k || sword2, scale = a.hand / .178;
@@ -573,7 +613,7 @@ export function pose(rig, b, dt, finale = 0) {
       // Neither end of the weapon may pass through the ground.
       const m = n.toLowerCase(), high = target.y - .06 + root.position.y, slip = g("slip"), front = LENGTH[heroId][0] + slip, rear = LENGTH[heroId][1] - slip;
       let lift = g(m, 1);
-      lift = max(lift, -Math.asin(clamp((high - .1) / front)));
+      lift = max(lift, -Math.asin(clamp((high - margin) / front)));
       // The long staff slides up through the grip; shorter hilts tip forward instead.
       if (!k) slide = slip;
       if (heroId === "miko") slide += max(0, rear * sin(lift) - high - .05) / max(.3, sin(lift));
@@ -612,6 +652,7 @@ export function pose(rig, b, dt, finale = 0) {
       clavQ.copy(chestQ).multiply(clav.quaternion);
       a2.copy(arm.position).applyQuaternion(clav.quaternion).add(clav.position);
       pole.set(i * mix(mix(.5, .95, high), .25, across * (1 - high)), mix(-.8, -.3, high), mix(mix(-.42, -.05, high), .35, across));
+      if (k && heroId === "oni" && !finale) pole.lerp(a1.set(-.05, pole.y, .4), rest);
       clear(a, a2, handP, pole, .036 * a.build.arm);
       pole.applyQuaternion(chestQ);
       joint.copy(a2).applyQuaternion(chestQ).add(chestP);
@@ -619,6 +660,7 @@ export function pose(rig, b, dt, finale = 0) {
       arm.quaternion.copy(tmpR.copy(clavQ).invert().multiply(upperQ));
       cap.quaternion.setFromAxisAngle(Z, i * BIND).slerp(arm.quaternion, .5);
       if (plate) {
+        plate.position.y = arm.position.y - (k ? 0 : .005 * rest * (1 - (finale ? ease(finale, 0, .4) : 0)));
         // The plate always lies along the arm: on top of a level one, and slipping over its back to the outside as it rises, never into the neck.
         ay.set(0, 1, 0).applyQuaternion(arm.quaternion);
         const over = ease(-ay.y, .1, .75), out = clamp(-i * ay.x, 0, 1);
@@ -656,6 +698,11 @@ export function pose(rig, b, dt, finale = 0) {
     const close = armed ? 1 : max(g("curl"), hold);
     curl.rotation.z = -i * close * 1.4; grip.rotation.z = -i * close * 1.45; tip.rotation.z = -i * close * 1.05;
     thumb.rotation.set(close * .6, -i * close * .8, -i * close * .8);
+    if (limb.thumbTip) {
+      const closed = ease(finale, 0, .4);
+      thumb.rotation.y += (k ? .20 : .046) * closed;
+      limb.thumbTip.rotation.set(.40 * closed, 0, (k ? 1.16 : -.80) * closed);
+    }
     limb.forearm ??= q();
     limb.forearm.copy(foreQ);
   }
@@ -681,12 +728,29 @@ export function pose(rig, b, dt, finale = 0) {
     w.position.z = .14 * (1 - w.scale.z) + slide;
     w.rotation.z = 0;
   }
-  drift(rig, { t: t + finale, running, air, dash, brake, amount, hurt, rest, spin: k ? 0 : amount * (spin ? 1 : 0), k, vy: b.vy, boost: b.boost, p, up: k ? ease(finale, .2, .7) : 0, stride: b.stride, swing: motion && !k ? amount * (ease(offset, -arc, arc) * 2 - 1) : 0 });
+  if (heroId === "oni") {
+    // The paper hangs from the knot even when the club is turned upside down.
+    blade.getWorldQuaternion(tmpQ).invert();
+    for (const paper of blade.children) {
+      const side = Math.sign(paper.position.x);
+      ay.copy(Y).applyQuaternion(tmpQ);
+      ay.x = -side * max(.16, -side * ay.x);
+      ay.normalize();
+      ax.copy(X).addScaledVector(ay, -ay.x);
+      if (ax.lengthSq() < .001) ax.copy(Z).addScaledVector(ay, -ay.z);
+      ax.normalize();
+      paper.quaternion.setFromRotationMatrix(basis.makeBasis(ax, ay, az.crossVectors(ax, ay)));
+    }
+  }
+  drift(rig, { title, t: t + finale, running, air, dash, brake, amount, hurt, rest, spin: k ? 0 : amount * (spin ? 1 : 0), k, vy: b.vy, boost: b.boost, p, up: k ? ease(finale, .2, .7) : 0, stride: b.stride, swing: motion && !k ? amount * (ease(offset, -arc, arc) * 2 - 1) : 0 });
+  rig.fitSleeves?.(b.kneel ? 0 : rest * (1 - k));
 }
 function plan2(p, name, ...values) { const at = AT[name]; for (let n = 0; n < values.length; n++) p[at + n] = values[n]; }
 
 // Hair, ribbons, sleeves, wings and charms: gravity in the parent frame plus a travelling wave.
 const down = v();
+const portraitSlips = [[-.69, 1.08], [-.64, 1.44], [-.59, .66]];
+const slips = [[-.72, 1.48], [-.685, 1.86], [.48, .49]];
 function pull(parentQ, x, y, z) { return down.set(x, y, z).applyQuaternion(tmpQ.copy(parentQ).invert()); }
 const headQ = q();
 function drift(rig, s) {
@@ -706,6 +770,7 @@ function drift(rig, s) {
     const limit = heroId === "miko" ? .1 : .04;
     const lean = clamp(Math.atan2(-down.z, -down.y), -limit, .95) + .5 * max(0, lift);
     strands.forEach((h, n) => h.rotation.set(lean / strands.length * (n ? 1.05 : .9) + wave(n * .8, 4.4, .02 + .06 * wind), wave(n, 3, .02) - .1 * s.swing, (-.16 * s.swing + wave(n * .9, 3.3, .02 + .05 * wind)) / (n + 1)));
+    if (heroId === "miko") hair.rotation.x += .18 * s.rest;
   } else hair.rotation.set(0, 0, 0);
 
   const parentQ = heroId === "kitsune" ? chestQ : heroId === "miko" ? headQ : hipsQ, [fall, spread] = HANG[heroId], ahead = heroId === "oni" || heroId === "tengu";
@@ -723,6 +788,14 @@ function drift(rig, s) {
     // The sleeve bag swings about the forearm toward the ground, then along it: past the hand of a hanging arm, toward the elbow of a raised one.
     pull(forearm, 0, -1, 0);
     sleeve.rotation.set(clamp(Math.atan2(down.y, Math.hypot(down.x, down.z)), -1.35, .75) + .3 * wind + wave(k + 1, 3.3, .02), Math.atan2(-down.x, max(-down.z, .06) + .4 * (1 - ease(Math.hypot(down.x, down.z), .3, .9))) + wave(k, 4, .03 + .06 * wind), 0, "YXZ");
+    if (heroId === "kitsune" && k) sleeve.rotation.y -= .76 * s.rest * (1 - s.k);
+    if (heroId === "miko" && k) sleeve.rotation.y -= .23 * s.rest * (1 - s.k);
+    if (heroId === "miko" && !k) {
+      // Hang the bag beside the staff and turn the broad face of the hem out.
+      const travel = s.p ? 0 : .18 * max(s.running, s.air, s.dash);
+      sleeve.rotation.y += (.32 * s.rest + travel) * (1 - s.k);
+      sleeve.rotation.z = (.54 * s.rest + travel) * (1 - s.k);
+    }
   });
 
   if (wings) {
@@ -739,6 +812,16 @@ function drift(rig, s) {
     charms.rotation.z = .22 * sin(t * .9) + TAU * ease(s.p, 0, 1) * (1 - s.k);
     charms.scale.setScalar(1 + .4 * s.amount * (1 - s.k) + (s.boost ? .2 : 0));
     // Each slip stays upright while the ring turns.
-    charms.children.forEach((c, n) => { c.rotation.z = -charms.rotation.z + wave(n * 2, 2.6, .12); c.rotation.y = wave(n * 1.7, 1.9, .3); });
+    const fan = s.title ? 1 - ease(s.title.turn, .05, .42) : 0;
+    charms.children.forEach((c, n) => {
+      c.position.copy(c.home);
+      if (fan) {
+        const [x, y] = (s.title.portrait ? portraitSlips : slips)[n];
+        const local = rig.root.localToWorld(down.set(x, y + wave(n * 2, 1.9, .024), -.16));
+        c.position.lerp(charms.worldToLocal(local), fan);
+      }
+      c.rotation.z = -charms.rotation.z + wave(n * 2, 2.6, .12);
+      c.rotation.y = wave(n * 1.7, 1.9, .3);
+    });
   }
 }

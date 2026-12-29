@@ -105,10 +105,15 @@ export function skeleton(heroId) {
     // Fanned above the shoulders, so the camera behind her sees them beside her head and not on her back.
     for (let k = 0; k < 3; k++) {
       const t = (k - 1) * 1.05;
-      bone("charm" + k, charms, Math.sin(t) * .56, Math.cos(t) * .56, 0);
+      const slip = bone("charm" + k, charms, Math.sin(t) * .56 - (k === 0 ? .18 : 0), Math.cos(t) * .56, 0);
+      slip.home = slip.position.clone();
     }
   }
 
+  if (heroId === "oni") {
+    for (const [k, limb] of limbs.entries()) limb.thumbTip = bone("thumbTip" + k, limb.thumb, -limb.i * .031, -.085, .013);
+    for (const side of SIDES) bone("bladePaper" + side, blade, side * .091, -.004, .2);
+  }
   root.updateMatrixWorld(true);
   const frame = new T.Skeleton(bones);
   const bind = Object.fromEntries(bones.map(b => [b.name, b.matrixWorld.clone()]));

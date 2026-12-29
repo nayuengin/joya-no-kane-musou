@@ -126,20 +126,20 @@ function gauntlet(f, w, i, k) {
   const over = (x, g, p, extra = 0) => { const [top, bottom, a, b] = at(max(x, .594)), cy = (top + bottom) / 2; return p.set(i * x, cy + cos(g) * ((top - bottom) / 2 + extra), (a + b) / 2 + sin(g) * ((a - b) / 2 + extra)); };
   f.grid("bracket" + k, 22, 12, (u, v, p) => { const x = mix(.582, .802, v); return over(x, (u * 2 - 1) * low(x)[0], p, .002); }, { closed: false, flip: i < 0, thick: .008, kind: METAL, skin: w.arm, paint: { solid: 0x4a4a52, gloss: .05, shade: .6 }, inner: { solid: INK } });
   const gold = { kind: METAL, skin: w.arm, paint: GILT }, spot = (x, g, e) => over(x, g, new Vector3(), e).toArray(), reach = [.8, .76, .7, .64, .605, .588].map(x => [x, low(x)[0]]);
-  f.tube("bracketrim" + k, [...reach.map(([x, g]) => spot(x, g, .004)), ...[.55, 0, -.55].map(g => spot(.582, g, .004)), ...reach.map(([x, g]) => spot(x, -g, .004)).reverse()], t => { const e = 1 - ease(abs(t - .5), .12, .44); return [mix(.005, .0078, e), mix(.0066, .0112, e)]; }, { ...gold, up: [0, .3, 1], rings: 60, sides: 8 });
+  f.tube("bracketrim" + k, [...reach.map(([x, g]) => spot(x, g, .004)), ...[.55, 0, -.55].map(g => spot(.582, g, .004)), ...reach.map(([x, g]) => spot(x, -g, .004)).reverse(), ...[-1, -.5, 0, .5, 1].map(g => spot(.802, g, .004))], t => { const e = 1 - ease(abs(t - .5), .12, .44); return [mix(.005, .0078, e), mix(.0066, .0112, e)]; }, { ...gold, up: [0, .3, 1], loop: true, rings: 80, sides: 8 });
   hoop(f, "band" + k, a => [i * (.806 + .006 * cos(a)), 1.676 + cos(a) * .0495, .009 + sin(a) * .0575], [.0112, .0062], { ...gold, up: [1, 0, 0], points: 14, rings: 28, sides: 8 });
   // Plate over the back of the hand, tapering to a rounded end.
   const gaps = { crease: [0x6c1c20, .895, .0026, .05, .0155, -.0195, -.0575], shade: 1, gloss: .1, even: 1 };
   const back = (t, s, p, e = 0) => { const half = .046 * Math.sqrt(max(.0004, 1 - max(0, (t - .855) / .0472) ** 2)); return p.set(i * t, mix(1.7225, 1.7135, (t - .805) / .097) - .011 * s * s * (half / .046) + e, .006 + s * half); };
   f.grid("guard" + k, 12, 8, (u, v, p) => back(mix(.805, .902, v), u * 2 - 1, p), { closed: false, flip: i < 0, thick: .007, kind: METAL, skin: bone("wrist" + k), paint: { solid: 0x4a4a52, gloss: .12 }, inner: { solid: INK } });
-  const lip = [.812, .835, .858, .876, .89, .899], point = (t, s) => back(t, s, new Vector3(), -.001).toArray();
-  f.tube("guardrim" + k, [...lip.map(t => point(t, 1)), point(.902, 0), ...lip.map(t => point(t, -1)).reverse()], [.0052, .0066], { ...gold, skin: bone("wrist" + k), up: [0, 1, 0], fixed: true, rings: 40, sides: 7 });
-  f.limb("cuff" + k, i, [[.803, 1.7165, 1.6265, .0605, -.0475], [.822, 1.7145, 1.6235, .064, -.0505]], { sides: 24, rings: 2, lining: true, thick: .004, skin: bone("wrist" + k), paint: { solid: 0x40343d, shade: .8 }, inner: { solid: INK } });
+  const lip = [.806, .812, .835, .858, .876, .89, .899], point = (t, s) => back(t, s, new Vector3(), -.001).toArray();
+  f.tube("guardrim" + k, [...lip.map(t => point(t, 1)), point(.902, 0), ...lip.map(t => point(t, -1)).reverse(), point(.805, -.5), point(.805, 0), point(.805, .5)], [.0052, .0066], { ...gold, skin: bone("wrist" + k), up: [0, 1, 0], fixed: true, loop: true, rings: 52, sides: 7 });
+  f.limb("cuff" + k, i, [[.792, 1.715, 1.622, .061, -.052], [.814, 1.719, 1.618, .069, -.052], [.827, 1.719, 1.619, .069, -.048]], { sides: 24, rings: 5, lining: true, thick: .005, skin: bone("wrist" + k), paint: { solid: 0x40343d, shade: .8 }, inner: { solid: INK } });
   hand(f, w, i, k, { y: 1.683, z: .006, size: 1.8, tall: 1.42, taper: .36, spread: .12, paint: { solid: 0xe2624f, nail: 0x3d3b46, nailfrom: .93, ...gaps }, skin: RED, root: .875, reach: 1.07,
-    fingers: [[.0166, .797], [-.0055, .8085], [-.0289, .8], [-.0517, .784]], cover: { solid: 0xe2624f, ...gaps },
-    palm: [[.8, 1.712, 1.63, .059, -.045], [.83, 1.7115, 1.627, .062, -.0505], [.86, 1.711, 1.6255, .064, -.069], [.89, 1.71, 1.634, .064, -.085, 2.4], [.915, 1.708, 1.645, .058, -.088, 2.7], [.93, 1.704, 1.654, .052, -.087, 2.7]],
+    fingers: [[.0166, .797], [-.0055, .8085], [-.0289, .8], [-.0517, .784, .87]], cover: { solid: 0xe2624f, ...gaps },
+    palm: [[.818, 1.7, 1.644, .044, -.03], [.834, 1.708, 1.632, .053, -.046], [.86, 1.711, 1.63, .062, -.059], [.883, 1.71, 1.636, .061, -.073], [.899, 1.706, 1.647, .055, -.074], [.911, 1.699, 1.659, .043, -.063]],
     girth: 1.12, thumbnail: { nailto: [0, .5, .866] },
-    thumb: [[.83, 1.664, .036], [.862, 1.659, .056], [.893, 1.657, .0665], [.924, 1.659, .0695], [.96, 1.663, .068]] });
+    thumb: [[.841, 1.669, .016], [.863, 1.662, .047], [.893, 1.657, .0665], [.924, 1.659, .0695], [.96, 1.663, .068]] });
 }
 
 // Lamellar shoulder guard: an arch along the arm whose ends hang lower in front and behind.

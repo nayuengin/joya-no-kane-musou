@@ -203,6 +203,66 @@ test("a dodge out of a spin and the victory pose both continue from the last fra
   }
 });
 
+test("oni carries the club within five degrees of his palm", () => {
+  const rig = heroRig("oni"), b = new Battle("oni"), axis = new Vector3(0, 0, 1);
+  const check = (name, state) => {
+    Object.assign(b, state);
+    pose(rig, b, 1 / 60);
+    const tilt = axis.angleTo(axis.clone().applyQuaternion(rig.sword.quaternion)) * 180 / Math.PI;
+    assert.ok(tilt <= 5, `${name}: ${tilt}°`);
+  };
+  check("idle", {});
+  for (let i = 0; i < 24; i++) check("run", { running: 1, stride: i * Math.PI / 12 * 2.6 / 2.732 });
+  for (const vy of [8, 0, -8]) check("jump", { running: 0, y: 1, vy });
+  check("dodge", { y: 0, vy: 0, dashWait: b.hero.dashWait - .1 });
+  check("kneel", { dashWait: 0, kneel: true, recoil: .25 * Math.cbrt(.5) });
+});
+
+test("oni plants the crown of the club on the floor in victory", () => {
+  const rig = heroRig("oni"), b = new Battle("oni");
+  for (const t of [.4, .6, .82, 1.1, 1.4, 1.75, 2.15, 3]) {
+    pose(rig, b, 1 / 60, t);
+    const tip = rig.blade.localToWorld(new Vector3(0, 0, LENGTH.oni[0]));
+    assert.ok(Math.abs(tip.y) <= .015, `victory at ${t}s: ${tip.y} m`);
+    const axis = rig.blade.getWorldDirection(new Vector3());
+    for (const [i, limit] of [10, 20].entries()) {
+      const angle = rig.limbs[i].wrist.getWorldDirection(new Vector3()).angleTo(axis) * 180 / Math.PI;
+      assert.ok(angle <= limit, `victory at ${t}s, hand ${i}: ${angle}°`);
+    }
+  }
+});
+
+test("oni swings clear of his head through every attack", () => {
+  const rig = heroRig("oni"), body = rig.root.children.find(o => o.isSkinnedMesh);
+  const { skinIndex } = body.geometry.attributes, head = [], point = new Vector3();
+  for (let i = 0; i < skinIndex.count; i++) {
+    if (/^(head|hair)/.test(rig.bones[skinIndex.getX(i)].name)) head.push(i);
+  }
+  assert.ok(head.length);
+  for (const name of Object.keys({ ...HEROES.oni.moves, ...HEROES.oni.arts })) {
+    const b = new Battle("oni");
+    b.enemies.length = 0;
+    b.next = Infinity;
+    b.energy = 100;
+    pose(rig, b, 1 / 60);
+    b.attack(name);
+    assert.equal(b.move.name, name);
+    for (let frame = 1; b.move; frame++) {
+      b.update(1 / 60, {});
+      pose(rig, b, 1 / 60);
+      rig.root.updateMatrixWorld(true);
+      const toClub = rig.blade.matrixWorld.clone().invert().multiply(body.matrixWorld);
+      for (const i of head) {
+        const { x, y, z } = body.getVertexPosition(i, point).applyMatrix4(toClub);
+        if (z < -.206 || z > LENGTH.oni[0]) continue;
+        // Grip, rope and flared iron, in the unstretched club's local frame.
+        const radius = z < .14 ? .036 : z < .23 ? .086 : Math.min(.11, .05 + .065 * z);
+        if (!(x * x + y * y >= radius * radius)) assert.fail(`${name} frame ${frame} vertex ${i}`);
+      }
+    }
+  }
+});
+
 test("after the worker fails, waiting and later figures are released and built in place", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let worker;

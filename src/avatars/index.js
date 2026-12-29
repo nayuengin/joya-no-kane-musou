@@ -1,16 +1,27 @@
 import * as T from "three";
 import { skeleton } from "../rig.js";
 import { heroSurface } from "../surface.js";
+import { fitSleeves } from "./sleeves.js";
 import { forge, gearOf } from "./forge.js";
 
 const cache = new Map();
 const waiting = new Map();
 let worker;
 
-function receive({ data: { heroId, key, attributes, index } }) {
+function receive({ data: { heroId, key, attributes, userData, index, sphere, image, failure } }) {
+  if (failure) { console.warn("Figure worker", failure); giveUp(); return; }
   if (!cache.has(key)) {
     const g = new T.BufferGeometry();
     for (const [name, array, size] of attributes) g.setAttribute(name, new T.BufferAttribute(array, size));
+    g.userData = userData;
+    g.boundingSphere = new T.Sphere().copy(sphere);
+    if (image) {
+      const map = new T.DataTexture(new Uint8Array(image.data.buffer), image.width, image.height);
+      map.generateMipmaps = true;
+      map.minFilter = T.LinearMipmapLinearFilter;
+      map.magFilter = T.LinearFilter;
+      applyPaint(key, map);
+    }
     cache.set(key, g.setIndex(new T.BufferAttribute(index, 1)));
   }
   // The gear follows the figure.
@@ -39,6 +50,10 @@ export function outfit(key) {
 async function paint(key) {
   const map = new T.Texture(await new T.ImageBitmapLoader().loadAsync(`/avatars/${key}.webp`));
   map.flipY = false;
+  applyPaint(key, map);
+}
+
+function applyPaint(key, map) {
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = 4;
   map.needsUpdate = true;
@@ -50,8 +65,10 @@ export function prepareHero(heroId) {
   if (!waiting.has(heroId)) {
     let done;
     const built = new Promise(resolve => { done = resolve; });
-    const painted = Promise.all([heroId, gearOf(heroId)].map(paint)).catch(e => console.info("Figure stays unpainted", e.name));
-    waiting.set(heroId, { ready: Promise.race([Promise.all([built, painted]), new Promise(resolve => setTimeout(resolve, 8000))]), done });
+    const ready = built.then(() => Promise.all([heroId, gearOf(heroId)].map(key => {
+      if (outfit(key).map.image.width === 1) return paint(key).catch(e => console.info("Figure stays unpainted", e.name));
+    })));
+    waiting.set(heroId, { ready: Promise.race([ready, new Promise(resolve => setTimeout(resolve, 8000))]), done });
     try {
       if (worker === undefined) {
         worker = new Worker("/forge.js");
@@ -77,8 +94,12 @@ function dress(heroId, material) {
   for (const key of [heroId, gearOf(heroId)]) {
     const mesh = new T.SkinnedMesh(geometry(key), material ?? outfit(key));
     mesh.frustumCulled = false;
+    // Sorting only needs a center. Avoid CPU skinning every vertex on the first hero and ghost draws.
+    if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+    mesh.boundingSphere = mesh.geometry.boundingSphere.clone();
     mesh.bind(rig.frame, new T.Matrix4());
     rig.root.add(mesh);
+    if (key === "miko") rig.fitSleeves = fitSleeves(rig, mesh);
   }
   return rig;
 }
@@ -94,4 +115,5 @@ export function copyHeroPose(from, to) {
     to.bones[i].quaternion.copy(b.quaternion);
     to.bones[i].scale.copy(b.scale);
   });
+  to.fitSleeves?.();
 }

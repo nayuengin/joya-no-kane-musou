@@ -24,6 +24,7 @@ export function telegraphs(scene) {
         progress=phase.x;
         priority=phase.y;
         p=vec2(position.x,-position.y)*bounds.x;
+        if (bounds.w>0.) p=vec2(position.x*sqrt(1.-bounds.w*bounds.w),.5-.5*position.y)*bounds.x;
         if (bounds.z>0.) p=vec2(position.x*bounds.z,(1.-position.y)*bounds.x*.5);
         gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(p.x,0.,p.y,1.);
       }`,
@@ -47,8 +48,8 @@ export function telegraphs(scene) {
         float sweep=shape.y+(shape.x-shape.y)*min(fill,1.);
         float rim=1.-smoothstep(.015,.075,abs(sweep-d));
         float rail=1.-smoothstep(.012,.038,abs(.19-edge));
-        float marks=step(.64,fract(atan(p.x,p.y)*5.73));
-        if (shape.z>0.) marks=step(.60,fract(p.y-abs(p.x)*.65));
+        float marks=0.;
+        if (rail>0.) marks=shape.z>0. ? step(.60,fract(p.y-abs(p.x)*.65)) : step(.64,fract(atan(p.x,p.y)*5.73));
         float fired=step(1.,fill);
         float fade=1.-max(0.,fill-1.);
         float hot=smoothstep(.68,.98,fill);

@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" fill="none" stroke-linejoin="round">
+  <symbol id="corner" viewBox="0 0 40 40" stroke="#e8b95a" fill="none">
+    <path stroke-width="1.5" d="M2 38V10L10 2H38"/>
+    <path stroke-width=".75" d="M7 38V13L13 7H38"/>
+    <circle cx="10" cy="10" r="2" fill="#e8b95a"/>
+  </symbol>
+  <symbol id="bell" viewBox="0 0 48 48">
+    <path d="M24 4a4 4 0 0 1 4 4c7 3 9 9 9 17 0 6 1 9 4 12H7c3-3 4-6 4-12 0-8 2-14 9-17a4 4 0 0 1 4-4z"/>
+    <path d="M11 26h26M10 31h28M6 40h36" fill="none"/>
+    <circle cx="24" cy="31" r="3"/>
+  </symbol>
+  <linearGradient id="sumi" x1=".04" y1="0" x2=".07" y2="1">
+    <stop stop-color="#1b2238"/><stop offset=".17" stop-color="#080b18"/>
+    <stop offset=".23" stop-color="#10162b"/><stop offset=".37" stop-color="#05060f"/>
+    <stop offset=".64" stop-color="#171e33"/><stop offset=".82" stop-color="#080918"/>
+    <stop offset="1" stop-color="#1b2238"/>
+  </linearGradient>
+  <g id="bristles" fill="none" stroke-linecap="round">
+    <path stroke="#05060f" stroke-width="1.6" d="M130 38Q210 16 397 28M66 58Q173 25 342 27M301 34Q416 30 510 43M122 63Q195 44 255 44M104 85Q164 65 318 62M246 71Q368 58 495 78M94 101Q185 78 299 85M185 108Q347 89 416 101M341 115Q440 120 500 108M79 140Q241 113 355 130M114 144Q198 131 241 131"/>
+    <path stroke="#1b2238" stroke-width="1.2" d="M71 50Q185 18 297 23M121 49Q229 22 430 33M148 56Q300 29 467 42M234 52Q317 39 388 49M67 76Q200 44 311 52M103 89Q246 48 449 74M387 71L479 82M91 104Q144 89 272 88M214 96Q327 89 462 97M135 127Q201 111 338 112M197 138Q308 120 472 135M132 144Q161 138 200 137"/>
+    <path stroke="#05060f" stroke-width=".7" stroke-dasharray="47 2 24 8 93 1 3 4 15 9 1 3" d="M71 47Q173 14 439 29M170 54Q303 31 498 53M98 74Q294 35 480 70M86 88Q261 44 524 82M122 105Q240 76 417 94M117 108Q232 90 508 99M90 131Q222 98 421 122M123 143Q213 124 458 135"/>
+    <path stroke="#1b2238" stroke-width=".8" stroke-dasharray="35 1 5 11 7 2 72 16 20 3 85 2" d="M124 40Q261 16 444 32M93 52Q262 19 522 47M68 63Q259 30 389 45M73 92Q195 50 444 74M160 98Q329 79 489 102M86 119Q212 99 374 108M155 124Q343 96 488 123M69 140Q310 104 453 131"/>
+  </g>
+  <g id="grain">
+    <path fill="#05060f" d="M65 42Q211 2 508 37Q328 24 233 39Q163 49 65 42M83 79Q196 39 477 62L420 67Q312 59 83 79M115 105Q203 87 338 96T512 94Q452 113 306 108Q167 100 115 105M72 143Q235 116 485 134Q401 132 325 143Q201 149 72 143"/>
+    <path fill="#1b2238" d="M62 36Q186 8 414 25Q219 22 62 36M110 44Q267 21 475 34Q319 27 239 38L295 31Q162 46 110 44M96 72Q264 36 491 58Q350 53 264 65L316 57Q248 60 96 72M62 86Q262 61 524 79Q434 86 333 78Q263 71 62 86M105 129Q227 96 499 117Q412 116 337 122Q247 119 105 129M140 143Q215 129 344 133Q263 133 140 143"/>
+    <path fill="#0b0d1b" d="M120 39Q282 13 444 31Q299 17 120 39M123 91Q316 71 479 85Q201 82 123 91M77 121Q247 100 464 125Q251 107 77 121"/>
+    <path fill="#1b2238" d="M69 58Q162 35 268 40L113 55ZM242 72Q418 64 518 73L433 69ZM52 101Q183 77 474 96Q309 93 207 96L258 92Q156 92 52 101M114 111Q274 86 465 107Q340 100 313 104L337 101Q238 97 114 111"/>
+    <path fill="#1b2238" d="M48 51Q236 15 532 40Q228 22 48 51M135 60Q340 34 490 54Q374 40 135 60M82 94Q190 73 458 81Q208 75 82 94M89 120Q342 111 480 123Q312 112 89 120M164 131Q268 132 420 125Q240 136 164 131"/>
+    <path fill="#05060f" d="M70 60Q314 36 520 66Q278 43 70 60M57 108Q358 89 524 108Q310 95 57 108M117 113Q269 93 489 105Q201 102 117 113M159 141Q286 140 414 130Q253 137 159 141"/>
+  </g>
+  <symbol id="brush1" viewBox="0 0 600 180" preserveAspectRatio="none" fill="url(#sumi) #10162b" stroke="none">
+    <path d="M75 21Q307 -2 506 22L465 23Q571 31 580 44L512 37Q593 54 591 65L581 63L597 72Q551 54 494 55Q585 67 567 85L588 91L586 98L521 86Q571 97 593 117L526 108L560 115L549 121Q583 130 586 142L486 126Q549 138 560 151L485 144Q247 149 83 165L138 149Q64 156 27 148L81 136L16 138Q21 125 76 113L23 118L33 103L7 99Q31 78 84 78L11 75Q13 63 49 55L26 52L110 32L14 45Q48 17 108 22Z"/>
+    <path d="M4 69Q31 60 64 60L16 69ZM7 131L75 110L45 125ZM89 170Q180 148 300 150L181 160ZM426 8Q501 11 548 25L482 14ZM508 145L597 159L572 152ZM516 112L589 129L558 117Z"/>
+    <circle cx="36" cy="30" r="5"/><circle cx="10" cy="85" r="4"/><circle cx="76" cy="18" r="2"/><circle cx="587" cy="54" r="6"/><circle cx="596" cy="98" r="2"/><circle cx="548" cy="160" r="3"/>
+    <path d="M66 28Q255 -2 514 23L523 142Q270 155 62 150Z"/>
+    <use href="#grain" transform="translate(0 -4)"/>
+    <use href="#bristles" transform="translate(4 -6)"/>
+    <use href="#bristles" transform="matrix(.83 .02 0 .85 48 11)"/>
+  </symbol>
+  <symbol id="brush2" viewBox="0 0 600 180" preserveAspectRatio="none" fill="url(#sumi) #10162b" stroke="none">
+    <path d="M62 18Q327 34 502 9L476 20Q563 12 582 25L534 33L563 34Q551 42 514 48L594 36Q578 52 563 52L584 58L477 74Q558 69 596 78L571 91L587 95Q522 104 491 96Q539 108 562 106L544 116L589 114Q578 140 530 137L557 140L477 156Q269 174 91 154L120 146L16 143Q33 133 88 132Q43 129 27 114L61 110Q16 111 11 91L93 97Q47 83 23 86L41 78Q21 71 7 49L77 68L48 53L109 54Q58 43 19 26L83 31Z"/>
+    <path d="M15 12L116 28L59 23ZM39 154Q92 158 164 171L86 164ZM398 165L535 155L500 163ZM521 70L597 54L566 66ZM524 23L592 9L584 14ZM36 119L4 108L15 115Z"/>
+    <circle cx="10" cy="27" r="4"/><circle cx="33" cy="158" r="6"/><circle cx="71" cy="169" r="3"/><circle cx="560" cy="155" r="7"/><circle cx="577" cy="149" r="3"/><circle cx="595" cy="33" r="3"/>
+    <path d="M66 28Q255 -2 514 23L523 142Q270 155 62 150Z"/>
+    <use href="#grain"/>
+    <use href="#bristles"/>
+    <use href="#bristles" transform="matrix(-.9 .02 0 .9 579 6)"/>
+    <use href="#bristles" transform="matrix(.7 -.02 0 .74 82 29)"/>
+  </symbol>
+  <symbol id="brush3" viewBox="0 0 600 180" preserveAspectRatio="none" fill="url(#sumi) #10162b" stroke="none">
+    <path d="M56 31Q201 -4 496 22L468 23Q572 35 594 63L534 48L567 61L503 50Q550 72 574 71L588 80Q556 82 524 70L591 98L575 100L588 114L496 89Q535 113 567 116L551 122Q587 134 590 148L497 130L551 156Q231 147 106 162L139 151Q99 170 25 160L88 133L4 145Q13 131 43 129L32 121Q103 108 114 96L9 115L26 97L13 91L62 74L3 78Q13 60 90 52L40 49L115 32L24 43Z"/>
+    <path d="M29 38L82 23L70 31ZM170 12L267 4L201 7ZM3 101L60 79L28 96ZM300 164Q411 148 508 170L410 160ZM500 95L591 126L566 113ZM541 42L593 58L572 46Z"/>
+    <circle cx="22" cy="29" r="6"/><circle cx="12" cy="21" r="2"/><circle cx="88" cy="169" r="4"/><circle cx="568" cy="25" r="4"/><circle cx="589" cy="151" r="6"/><circle cx="528" cy="169" r="3"/>
+    <path d="M66 28Q255 -2 514 23L523 142Q270 155 62 150Z"/>
+    <use href="#grain" transform="translate(0 4)"/>
+    <use href="#bristles" transform="translate(2 3)"/>
+    <use href="#bristles" transform="matrix(-.93 -.015 0 .8 556 30)"/>
+  </symbol>
+  <symbol id="splash" viewBox="0 0 120 80" preserveAspectRatio="none">
+    <path fill="currentColor" stroke="none" d="M4 49l13-6-8-2 19-9L6 24l23 4-5-12 16 9-3-11 14 5 6-13 5 17 31-18-17 20 31-12-17 17 26-6-16 12 16 2-25 12 12 1-26 7 7 10-16-7-8 13-6-11-20 8 6-13-26 6 15-12zM9 13a3 3 0 1 0 1 0M20 9a1 2 0 1 0 1 0M44 5a3 2 0 1 0 1 0M113 9a2 2 0 1 0 1 0M109 55a4 3 0 1 0 1 0M98 67a1 2 0 1 0 1 0M18 70a3 2 0 1 0 1 0"/>
+  </symbol>
+  <view id="cord" viewBox="0 0 16 6"/>
+  <view id="gold" viewBox="0 8 16 6"/>
+  <view id="paper" viewBox="0 16 16 6"/>
+  <view id="lattice" viewBox="0 24 24 32"/>
+  <g stroke-width="1.5">
+    <path id="thread" stroke="#c4271b" d="M0 3q4-4 8 0t8 0"/>
+    <path id="cross" stroke="#e8b95a" d="M0 3q4 4 8 0t8 0"/>
+    <path stroke="#e8b95a" d="M0 11q4-4 8 0t8 0M0 11q4 4 8 0t8 0"/>
+    <path stroke="#f6ecd6" stroke-opacity=".18" d="M0 19q4-4 8 0t8 0M0 19q4 4 8 0t8 0"/>
+  </g>
+  <path stroke="#f6ecd6" stroke-opacity=".1" stroke-width=".7" d="M.5 24v32m8-32v32m8-32v32M0 24.5h24M0 40h16"/>
+</svg>

@@ -112,7 +112,7 @@ function sleeves(f, w) {
     return hang < .01 ? list : ["sleeve1", hang, ...list.slice(0, 6).map((q, n) => n % 2 ? q * (1 - hang) : q)];
   };
   // The mouth is open only around the wrist; below it the edge is sewn shut.
-  const mouth = (g, x, p, inset = 0) => { const s = sin(g), c = cos(g), d = max(0, -c); return p.set(x, 1.296 + c * (c > 0 ? .0475 - inset : .226 - 1.8 * inset), .001 + s * (.0525 - inset) * (1 - .5 * d ** 1.5)); };
+  const mouth = (g, x, p, inset = 0) => { const s = sin(g), c = cos(g), d = max(0, -c); return p.set(x, 1.296 + c * (c > 0 ? .0475 - inset : .131 - 1.8 * inset), .001 + s * (.0525 - inset) * (1 - .5 * d ** 1.5)); };
   f.grid("long", 40, 20, (u, v, p) => {
     const n = Math.round(v * 20), g = (u * 2 - 1) * PI;
     if (n > 19) return mouth(g, .6345, p);
@@ -129,8 +129,8 @@ function sleeves(f, w) {
   // The red edge of the lining stands out at the wrist and narrows down the seam.
   const lip = g => .6345 + mix(.0155, .009, clamp(-cos(g)));
   f.grid("lip", 28, 2, (u, v, p) => { const g = (u * 2 - 1) * PI; mouth(g, mix(.632, lip(g), v), p, .001 + .004 * v); }, { paint: { solid: 0xb5212b }, skin: bag });
-  f.grid("longIn", 28, 6, (u, v, p) => { const g = (u * 2 - 1) * PI; mouth(g, mix(lip(g), .46, min(1, v * 1.2)), p, .005); if (v === 1) p.set(.46, 1.25, .001); }, { flip: true, paint: { sheet: "side", only: ["red"], fill: 0x7d1219 }, skin: bag });
-  f.grid("seam", 2, 6, (u, v, p) => p.set(.633 + u * (.001 + mix(.002, .009, v)), mix(.889, 1.075, v), .001), { closed: false, thick: .0014, paint: { solid: 0xc07f2c }, skin: bag });
+  f.grid("longIn", 28, 6, (u, v, p) => { const g = (u * 2 - 1) * PI; mouth(g, mix(lip(g), .592, min(1, v * 1.2)), p, .005 + .009 * v); if (v === 1) p.set(.592, 1.287, .001); }, { flip: true, paint: { sheet: "side", only: ["red"], fill: 0x7d1219 }, skin: bag });
+  f.grid("seam", 2, 6, (u, v, p) => p.set(.633 + u * (.001 + mix(.002, .009, v)), mix(.889, 1.169, v), .001), { closed: false, thick: .0014, paint: { solid: 0xc07f2c }, skin: bag });
   both((i, k) => {
     f.limb("arm" + k, i, k ? [[.3, 1.344, 1.281, .056, -.034], [.42, 1.344, 1.28, .055, -.034], [.5, 1.342, 1.28, .053, -.031], [.57, 1.344, 1.265, .057, -.033], [.622, 1.344, 1.2625, .058, -.034], [.6335, 1.341, 1.274, .053, -.028], [.637, 1.34, 1.2835, .047, -.019]]
       : [[.28, 1.35, 1.28, .062, -.038], [.33, 1.35, 1.279, .061, -.037], [.4, 1.351, 1.2805, .061, -.0375], [.42, 1.354, 1.2785, .062, -.039], [.435, 1.3665, 1.2775, .0645, -.044], [.47, 1.3675, 1.2785, .0645, -.044], [.52, 1.364, 1.283, .062, -.036], [.57, 1.357, 1.2905, .056, -.027], [.605, 1.35, 1.296, .05, -.021], [.637, 1.344, 1.2985, .047, -.019]],
@@ -139,9 +139,9 @@ function sleeves(f, w) {
       [.612, .6245].forEach((x, n) => hoop(f, "wrap" + n, a => [-x, 1.3225 + cos(a) * .026, .0145 - BACK + sin(a) * .0365], .0068, { points: 10, rings: 20, sides: 8, up: [1, 0, 0], skin: w.arm, paint: { solid: 0xc2272d } }));
       [.473, .4835].forEach((x, n) => hoop(f, "strap" + n, a => [-x, 1.3215 + cos(a) * (cos(a) > 0 ? .03 : .0405), .0125 - BACK + sin(a) * (.0505 - .012 * ease(cos(a), 0, .35))], .0058, { points: 14, rings: 28, sides: 6, up: [1, 0, 0], skin: w.arm, paint: { solid: 0xb9232a } }));
     }
-    hand(f, w, i, k, { y: 1.3225, z: -BACK, size: 1.12, tall: 1.72, wide: 1.4, spread: 0, fingers: [[.031, .8], [.0102, .812], [-.0098, .803], [-.0278, .786]], paint: { solid: 0xffd9c6, shade: .35, nail: 0xfbd2c1 }, cover: { top: 1.2, thumb: 0x37322f, edge: .7155, only: ["black"], fill: 0x37322f, hole: { front: [.6, .652, 1.2, 1.44], back: [.6, .652, 1.2, 1.44] } }, root: .7,
-      palm: (k ? [[.63, 1.34, 1.283, .0495, -.0215], [.655, 1.34, 1.2825, .05, -.024], [.675, 1.3395, 1.2835, .052, -.0275], [.693, 1.3385, 1.29, .0515, -.028], [.707, 1.337, 1.3015, .0505, -.0265], [.715, 1.334, 1.309, .048, -.024]]
-        : [[.63, 1.348, 1.296, .0495, -.0215], [.655, 1.3425, 1.2985, .05, -.024], [.675, 1.341, 1.298, .052, -.0275], [.693, 1.3395, 1.301, .0515, -.028], [.707, 1.3375, 1.3055, .0505, -.0265], [.715, 1.334, 1.309, .048, -.024]]).map(([x, t, b, front, back]) => [x, t, b, front - BACK, back - BACK]),
+    hand(f, w, i, k, { y: 1.3225, z: -BACK, size: 1.12, tall: 1.72, wide: 1.4, spread: 0, relax: k ? .013 : 0, fingers: [[.031, .8], [.0102, .812], [-.0098, .803], [-.0278, .786]], paint: { solid: 0xffd9c6, shade: .35, nail: 0xfbd2c1 }, cover: { top: 1.2, thumb: 0x37322f, edge: .7155, only: ["black"], fill: 0x37322f, hole: { front: [.6, .652, 1.2, 1.44], back: [.6, .652, 1.2, 1.44] } }, root: .7,
+      palm: (k ? [[.63, 1.34, 1.283, .0495, -.0215], [.655, 1.34, 1.2825, .05, -.024], [.675, 1.3395, 1.2835, .052, -.0275], [.693, 1.341, 1.288, .0515, -.036], [.706, 1.346, 1.294, .052, -.045, 3], [.717, 1.347, 1.296, .052, -.047, 4.2]]
+        : [[.63, 1.348, 1.296, .0495, -.0215], [.655, 1.3425, 1.2985, .05, -.024], [.675, 1.341, 1.298, .052, -.0275], [.693, 1.3395, 1.301, .0515, -.028], [.707, 1.3375, 1.3055, .0505, -.0265], [.715, 1.334, 1.309, .048, -.024]]).map(([x, t, b, front, back, n = 2]) => [x, t, b, front - BACK, back - BACK, n]),
       thumb: [[.655, 1.31, .035], [.675, 1.3015, .051], [.697, 1.2975, .0595], [.716, 1.297, .0625], [.735, 1.298, .0615]].map(([x, y, z]) => [x, y, z - BACK]) });
   });
 }

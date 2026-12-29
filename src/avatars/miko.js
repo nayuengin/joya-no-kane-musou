@@ -56,7 +56,7 @@ function hair(f) {
       both(i => { const [x, y, z] = bloom(i), a = p.x - x, b = p.y - y, c = p.z - z, over = a * i * .72 + c * .69 + .0065, away = Math.hypot(a * i * -.69 + c * .72, max(b, -b - .06, 0)); if (over > 0) { const e = over * ease(.074 - away, 0, .022); p.x -= i * .72 * e; p.z -= .69 * e; } });
     } });
   const body = curve([[.952, .018, -.105, -.14], [.973, .06, -.085, -.157], [1.0, .088, -.068, -.172], [1.04, .115, -.058, -.183], [1.09, .127, -.055, -.183], [1.15, .13, -.053, -.166], [1.22, .1275, -.05, -.143], [1.3, .1215, -.02, -.126], [1.35, .121, .0, -.117], [1.42, .125, .014, -.1085], [1.465, .1245, .018, -.106], [1.488, .121, .018, -.1015], [1.515, .102, .01, -.086]]);
-  f.ring("mane", Array.from({ length: 24 }, (_, n) => { const y = mix(.952, 1.515, n / 23), [r, a, b] = body(y); return [y, 0, r, a, b, 2.15, mix(a, b, .34)]; }), { ...o, sides: 44, rings: 34, paint: { ...o.paint, back: 2, top: 0 }, shape: (g, p) => { const comb = .0022 * (cos(g * 13) + .5 * cos(g * 23)) * ease(p.y, .97, 1.03); p.x += sin(g) * comb; p.z += cos(g) * comb; } });
+  f.ring("mane", Array.from({ length: 24 }, (_, n) => { const y = mix(.952, 1.515, n / 23), [r, a, b] = body(y); return [y, 0, r, a, b, 2.15, mix(a, b, .34)]; }), { ...o, sides: 44, rings: 34, paint: { ...o.paint, back: 2, top: 0 }, shape: (g, p) => { const comb = .0022 * (cos(g * 13) + .5 * cos(g * 23)) * ease(p.y, .97, 1.03); p.x += sin(g) * comb; p.z += cos(g) * comb - .045 * ease(p.y, .97, 1.1) * ease(1.43 - p.y, 0, .15); } });
   f.ring("tailend", [[.686, -.003, .004, -.145, -.157], [.695, -.003, .0125, -.139, -.163], [.708, -.002, .0195, -.134, -.172], [.72, 0, .0255, -.129, -.182], [.744, 0, .0375, -.1235, -.191], [.765, 0, .0445, -.119, -.1945], [.787, 0, .0485, -.1135, -.194], [.8, 0, .0535, -.111, -.1925], [.84, 0, .0525, -.1045, -.186], [.875, 0, .038, -.1, -.17], [.9, 0, .022, -.1, -.1475], [.92, 0, .018, -.103, -.14]], { ...o, sides: 26, rings: 18, paint: { ...o.paint, inset: .006 } });
   const tip = (name, line, wide) => f.lock(name, line, wide, .009, { ...o, root: .7, belly: .3, sharp: 1.3, sides: 10, rings: 18, up: [0, 0, 1], paint: { ...slim, only: { side: ["dark"] } } });
   tip("tip1", [[.011, .76, -.157], [.0125, .718, -.162], [.0105, .697, -.16], [.0175, .6755, -.156]], .0105);
@@ -72,7 +72,7 @@ function hair(f) {
     f.tube("whiteloop" + k, [[i * .008, .946, -.155], [i * .032, .9445, -.167], [i * .055, .9345, -.1785], [i * .0735, .9225, -.183]], t => [leaf(t)[1] * 1.2, leaf(t)[0] * 1.2], { ...white, sides: 14, rings: 14, paint: { solid: 0xfaf6fa, shade: .3, strokes: [[0xd2323c, [.0014, .0046, .007, .0084, .007, .0014], [[i * .014, .9355, -.171], [i * .025, .931, -.176], [i * .037, .9235, -.184], [i * .049, .915, -.19], [i * .058, .909, -.193], [i * .065, .9045, -.19]]], [0xd6cbe0, [.0003, .0012, .0003], [[i * .016, .948], [i * .032, .9475], [i * .048, .9415]]]] } });
     f.tube("whiteend" + k, [[i * .008, .94, -.1475], [i * .032, .908, -.1615], [i * .053, .879, -.18], [i * .066, .86, -.1895]], t => [.0022, mix(.0135, .0185, t)], { ...white, up: [i * -.5, 0, -.86], rings: 10, paint: { solid: 0xfaf6fa, shade: .3, strokes: [[0xd2414c, [.0032, .0046], [[i * .012, .924], [i * .034, .892], [i * .058, .855]]]] } });
     // Slim strands that swing outside the main fall and meet it at the wrap.
-    f.tube("stray" + k, [[i * .104, 1.49, -.045], [i * .1065, 1.4, -.066], [i * .111, 1.3, -.088], [i * .1275, 1.2, -.1], [i * .1395, 1.11, -.112], [i * .1305, 1.04, -.129], [i * .1025, .993, -.143], [i * .056, .969, -.145], [i * .018, .956, -.13]], t => [.0125 * (1 - .3 * ease(t, .7, 1)), mix(.0125, .0088, ease(t, .28, .55)) + .0015 * Math.exp(-(((t - .69) / .13) ** 2))], { ...o, sides: 10, rings: 34, up: [0, 0, 1], paint: { ...slim, only: { front: ["dark"], back: ["dark"], side: ["ink"] }, skip: [...slim.skip, "pink", "white"], melt: .02, strand: [0x25242c, 0x2f2f39, 0x3c3c49] } });
+    f.tube("stray" + k, [[i * .104, 1.49, -.045], [i * .1065, 1.4, -.066], [i * .111, 1.3, -.088], [i * .106, 1.2, -.117], [i * .0995, 1.11, -.132], [i * .095, 1.04, -.139], [i * .1025, .993, -.143], [i * .056, .969, -.145], [i * .018, .956, -.13]], t => [.0125 * (1 - .3 * ease(t, .7, 1)), mix(.0125, .0088, ease(t, .28, .55)) + .0015 * Math.exp(-(((t - .69) / .13) ** 2))], { ...o, sides: 10, rings: 34, up: [0, 0, 1], paint: { ...slim, only: { front: ["dark"], back: ["dark"], side: ["ink"] }, skip: [...slim.skip, "pink", "white"], melt: .02, strand: [0x25242c, 0x2f2f39, 0x3c3c49] } });
     // The fall that rests on the shoulder; it sinks into the coat there.
     f.tube("veil" + k, [[i * .106, 1.5, -.03], [i * .1165, 1.42, -.03], [i * .1265, 1.36, -.034], [i * .1345, 1.318, -.034], [i * .1335, 1.2975, -.028]], t => [.0135 * (1 - .3 * ease(t, .8, 1)), .0118 * (1 - .12 * ease(t, .7, 1))], { ...o, sides: 10, rings: 18, up: [0, 0, 1], paint: slim });
     // Fringe side pieces that end at the cheek, then the long locks in front of the shoulder.
@@ -114,27 +114,47 @@ function robe(f, w) {
 function sleeves(f, w) {
   const palm = { solid: 0xffe5d2, shade: .7, even: 1, tint: [.74, .84, .98] };
   const roof = curve([[.1, 1.297], [.14, 1.2965], [.2, 1.2875], [.25, 1.28], [.35, 1.2745], [.45, 1.2705], [.56, 1.266]]), floor = curve([[.1, 1.125], [.14, 1.134], [.2, 1.117], [.24, 1.1], [.2545, 1.06], [.2615, .95], [.268, .86], [.283, .82], [.31, .799], [.38, .782], [.47, .7675], [.56, .758]]);
-  const X = [.1, .13, .16, .19, .215, .235, .247, .2545, .26, .2665, .274, .286, .305, .335, .37, .41, .45, .49, .52, .55, .5595];
+  const X = [.1, .13, .16, .19, .215, .235, .247, .2545, .26, .2665, .274, .286, .305, .335, .37, .41, .45, .49, .515, .528, .539, .548, .554, .558, .5595];
   both((i, k) => {
-    const bag = p => { const list = w.arm(p), hang = .94 * ease(1.19 - p.y, 0, .12) * ease(abs(p.x), .2, .28); return hang < .01 ? list : ["sleeve" + k, hang, ...list.slice(0, 6).map((q, n) => n % 2 ? q * (1 - hang) : q)]; };
+    const bag = p => { const list = w.arm(p), hang = ease(1.19 - p.y, 0, .12) * ease(abs(p.x), .2, .28); return hang < .01 ? list : ["sleeve" + k, hang, ...list.slice(0, 6).map((q, n) => n % 2 ? q * (1 - hang) : q)]; };
     // The mouth is open round the wrist and sewn shut below.
-    const lean = y => .012 * ease(1.24 - y, 0, .45), mouth = (g, x, p, wide = .0465) => { const s = sin(g), c = cos(g), d = max(0, -c); return p.set(i * x, 1.216 + (c > 0 ? c * wide * .78 : c * .191), s * wide * (1 - .4 * d ** 1.3)); };
+    const lean = y => .012 * ease(1.24 - y, 0, .45), mouth = (g, x, p, wide = .0465) => { const s = sin(g), c = cos(g), d = max(0, -c); return p.set(i * x, 1.216 + (c > 0 ? c * wide * .78 : c * .054), s * wide * (1 - .4 * d ** 1.3)); };
     const bagged = (g, x, p) => {
-      const [t] = roof(x), [b] = floor(x), s = sin(g), c = cos(g), r = mix(.06, .0525, ease(x, .12, .3)), mid = t - .054, d = c > 0 ? 0 : -c, y = c > 0 ? mid + c * .054 : mid + c * (mid - b);
-      const half = c > 0 ? r * abs(s) : r * mix(abs(s), min(1, abs(s) * 2) * (1 - .62 * d ** 2.5), ease(t - b, .2, .34));
+      const [t] = roof(x), [bottom] = floor(x);
+      const corner = max(0, x - .515);
+      const b = bottom + .0445 - Math.sqrt(max(0, .0445 ** 2 - corner ** 2)), s = sin(g), c = cos(g), r = mix(.06, .0525, ease(x, .12, .3)), mid = t - .054, y = c > 0 ? mid + c * .054 : mid + c * (mid - b);
+      // Roll the hem around the depth of the bag as well as across its front.
+      const arc = Math.sqrt(max(0, .042 ** 2 - max(0, .042 - (y - b)) ** 2));
+      const half = c > 0 ? r * abs(s) : mix(r * abs(s), arc + (r - .042) * ease(y - b, .042, .25), ease(t - b, .2, .34));
       return p.set(i * (x - lean(y) * ease(x, .4, .56)), y, Math.sign(s) * half + .003 * sin(x * 34 + y * 11) * ease(t - y, .12, .25) * ease(x, .3, .4) * ease(.55 - x, 0, .06));
     };
-    f.grid("long" + k, 40, X.length - 1, (u, v, p) => bagged((u * 2 - 1) * PI, X[Math.round(v * (X.length - 1))], p),
-      { skin: bag, density: 1.05, paint: { top: 1, floor: { top: 1.225 }, side: .6, sharp: 6, near: 15, skip: { top: ["red", "pink"], side: ["red", "flesh", "skin", "dark"] }, only: ["pink", "white", "red"], base: [0xf7e6eb, 0xf7e6eb] } });
+    const angles = [0, .025, .034, .036, ...Array.from({ length: 37 }, (_, n) => (n + 2) / 40), .964, .966, .975, 1];
+    const trim = p => {
+      const x = abs(p.x) + lean(p.y) * ease(abs(p.x), .4, .548);
+      const bottom = floor(x)[0];
+      const inset = .0445 - Math.hypot(max(0, x - .515), max(0, bottom + .0445 - p.y));
+      return x > .28 && inset < .012 ? -1 : 0;
+    };
+    f.grid("long" + k, angles, X.length - 1, (u, v, p) => bagged((u * 2 - 1) * PI, X[Math.round(v * (X.length - 1))], p),
+      { skin: bag, kind: trim, density: 1.05, paint: { top: 1, floor: { top: 1.225 }, side: .6, sharp: 6, near: 15, skip: { top: ["red", "pink"], side: ["red", "flesh", "skin", "dark"] }, only: ["pink", "white", "red"], base: [0xf7e6eb, 0xf7e6eb] } });
     // Its outer end: sewn shut below the wrist, with a narrow lip round the mouth.
-    f.grid("cuff" + k, 40, 2, (u, v, p) => {
-      const g = (u * 2 - 1) * PI;
-      if (!v) return bagged(g, X.at(-1), p);
-      mouth(g, v < 1 ? .56 : .5565, p, v < 1 ? .0465 : .0415); p.x -= i * lean(p.y);
-    }, { flip: true, skin: bag, density: 1.3, paint: { mirror: true, front: 0, back: 0, side: 1, inset: .001, near: 5, hole: { side: [-.057, .057, 1.195, 1.27] }, skip: ["red", "flesh"], fill: 0xf3e6ec } });
-    f.grid("longin" + k, 28, 6, (u, v, p) => { mouth((u * 2 - 1) * PI, mix(.5565, .4, min(1, v * 1.2)), p, .0415); p.x -= i * lean(p.y); if (v === 1) p.set(i * .4, 1.18, 0); }, { flip: true, skin: bag, paint: { sheet: "side", only: ["red"], near: 3, inset: .003, hole: { side: [-.047, .047, 1.2, 1.262] }, zone: [[1.19, 1.4, ["red", "white", "pink", "dark"]]], fill: 0x981320 } });
+    f.grid("cuff" + k, angles, 14, (u, v, p) => {
+      const g = (u * 2 - 1) * PI, row = Math.round(v * 14);
+      // Fold the white facing behind the red lining and close it against the forearm.
+      if (row === 14) return p.set(i * .535, 1.231 + .013 * cos(g), .018 * sin(g));
+      const rim = row === 13 ? mouth(g, .539, p, .043)
+        : row === 12 ? mouth(g, .5565, p, .0415) : mouth(g, .56, new Vector3());
+      rim.x -= i * lean(rim.y);
+      return row >= 11 ? p.copy(rim) : bagged(g, X.at(-1), p).lerp(rim, row / 11);
+    }, { flip: true, skin: bag, kind: -1, density: 1.3, paint: { mirror: true, front: 0, back: 0, side: 1, inset: .001, near: 5, hole: { side: [-.057, .057, 1.195, 1.27] }, skip: ["red", "flesh"], fill: 0xf3e6ec } });
+    // Continue the white facing beneath the wrist. Only the upper fold exposes red lining.
+    f.grid("longin" + k, angles, 6, (u, v, p) => {
+      mouth((u * 2 - 1) * PI, mix(.5565, .5405, v), p, .0415);
+      p.x -= i * lean(p.y);
+    }, { flip: true, skin: bag, kind: p => -ease(1.248 - p.y, 0, .012),
+      paint: { sheet: "side", only: ["red"], near: 3, inset: .003, hole: { side: [-.047, .047, 1.2, 1.262] }, zone: [[1.19, 1.4, ["red", "white", "pink", "dark"]]], fill: 0x981320 } });
     // Tassel at the lowest corner.
-    const X0 = .5185, cords = [`droploop0${k}`, `droploop1${k}`, `dropend0${k}`, `dropend1${k}`], o = { kind: METAL, skin: bone("sleeve" + k), paint: { solid: 0xcc3038, even: 1 } }, tied = name => ({ ...o, up: [0, 0, 1], paint: { ...o.paint, touch: [cords.filter(n => n !== name), .0036, 0x7d0f18] } });
+    const X0 = .507, cords = [`droploop0${k}`, `droploop1${k}`, `dropend0${k}`, `dropend1${k}`], o = { kind: METAL, skin: bone("sleeve" + k), paint: { solid: 0xcc3038, even: 1 } }, tied = name => ({ ...o, up: [0, 0, 1], paint: { ...o.paint, touch: [cords.filter(n => n !== name), .0036, 0x7d0f18] } });
     f.ball("drop" + k, [i * X0, .7555, 0], [.0068, .0125, .0078], { ...o, sides: 12 });
     both((j, m) => {
       f.tube(`droploop${m}${k}`, [[i * X0, .751, 0], [i * X0 + j * .0125, .7415, .005 * j], [i * X0 + j * .0245, .722, .0085 * j], [i * X0 + j * .028, .7035, .0095 * j], [i * X0 + j * .0205, .6905, .009 * j], [i * X0 + j * .0095, .7015, .007 * j], [i * X0, .744, 0]], [.0066, .0044], { ...tied(`droploop${m}${k}`), sides: 8, rings: 20 });

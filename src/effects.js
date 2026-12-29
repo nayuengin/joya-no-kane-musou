@@ -4,217 +4,12 @@ import { bell, bellMetal, inkOutline, paintedMaterial } from "./models.js";
 import { LENGTH } from "./motion.js";
 import { CHOP, getHero, WIDE } from "./heroes.js";
 import { GOAL } from "./rules.js";
+import { temple } from "./bonsho.js";
+import { DRIFT } from "./paint.js";
 import { cue } from "./audio.js";
 
 const tau = Math.PI * 2;
 const { sin, cos } = Math;
-
-function paint(size, draw) {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  ctx.translate(size / 2, size / 2);
-  ctx.scale(size / 2, size / 2);
-  draw(ctx);
-  const texture = new T.CanvasTexture(canvas);
-  texture.colorSpace = T.SRGBColorSpace;
-  texture.anisotropy = 4;
-  return texture;
-}
-
-function wave(ink, light, angle = Math.PI, crest = false) {
-  return paint(512, c => {
-    const gradient = c.createRadialGradient(0, 0, .5, 0, 0, 1);
-    for (const [t, col] of [[0, ink + "00"], [.66, ink + "6b"], [.79, light + "ed"], [.83, "#ffffff"],
-      [.88, "#ffffef"], [.905, ink], [.93, ink + "b3"], [1, light + "00"]]) gradient.addColorStop(t, col);
-    c.strokeStyle = gradient;
-    c.lineWidth = .5;
-    c.beginPath(); c.arc(0, 0, .75, Math.PI / 2 - angle, Math.PI / 2 + angle); c.stroke();
-    for (let i = 0; i < 36; i++) {
-      const a = Math.PI / 2 - angle + 2 * angle * i / 36;
-      c.beginPath(); c.arc(0, 0, .735 + .028 * sin(i * 3), a, a + angle / 32);
-      c.strokeStyle = i % 2 ? light : "#ffffff"; c.lineWidth = .009; c.stroke();
-    }
-    if (!crest) return;
-    for (let i = 0; i < 6; i++) {
-      c.rotate(tau / 6);
-      c.beginPath(); c.moveTo(0, .49);
-      c.bezierCurveTo(-.28, .87, -.04, .69, 0, .88);
-      c.bezierCurveTo(.04, .69, .28, .87, 0, .49);
-      c.fillStyle = ink + "33"; c.fill();
-      c.lineWidth = .012; c.strokeStyle = "#fff9c3aa"; c.stroke();
-      c.beginPath(); c.arc(0, .62, .025, 0, tau); c.fillStyle = light; c.fill();
-    }
-  });
-}
-
-function moon() {
-  return paint(512, c => {
-    for (let j = 0; j < 4; j++) {
-      c.beginPath();
-      for (let i = 0; i <= 96; i++) {
-        const t = i / 96, a = t * 4.85 + j * .13, r = .96 - j * .047;
-        c.lineTo(r * cos(a), r * sin(a));
-      }
-      for (let i = 96; i >= 0; i--) {
-        const t = i / 96, a = t * 4.85 + j * .13, r = .96 - j * .047 - (j ? .009 : .25) * sin(Math.PI * t) ** .72;
-        c.lineTo(r * cos(a), r * sin(a));
-      }
-      const g = c.createLinearGradient(-1, 0, 1, 0);
-      g.addColorStop(0, "#fffde3"); g.addColorStop(.28, "#ffe780"); g.addColorStop(.74, "#ff9b2f"); g.addColorStop(1, "#fffed4");
-      c.fillStyle = j ? "#ffffffbb" : g; c.fill();
-      c.strokeStyle = "#fff5be"; c.lineWidth = .008; c.stroke();
-    }
-  });
-}
-
-// The wind turns by twice this while it shows; it starts early and is drawn narrower, so it never leaves the arc that hits.
-const DRIFT = .195;
-function swordWind(name, arc) {
-  const half = name === "three" ? 2.84 : Math.acos(arc) - DRIFT, side = name === "two" ? -1 : 1;
-  return paint(512, c => {
-    // Monochrome-bright base tinted via material.color per hero so all 4 heroes share 3 cached textures.
-    for (const [outer, inner, ink] of [[0, .36, "#ffffff3c"], [0, .22, "#ffffff92"],
-      [0, .12, "#ffffffd8"], [0, .019, "#888888cc"], [.019, .081, "#ffffff"], [.28, .291, "#ffffffce"]]) {
-      c.beginPath();
-      for (const edge of [outer, inner]) {
-        for (let j = 0; j <= 96; j++) {
-          const u = edge === outer ? j / 96 : 1 - j / 96;
-          const a = side * (2 * u - 1) * half;
-          const r = .998 - edge * Math.sin(Math.PI * u) ** .7 * (.54 + .92 * u);
-          c.lineTo(r * sin(a), r * cos(a));
-        }
-      }
-      c.fillStyle = ink;
-      c.fill();
-    }
-  });
-}
-
-function cracks() {
-  return paint(512, c => {
-    c.lineJoin = "round";
-    for (let j = 0; j < 13; j++) {
-      c.rotate(tau / 13);
-      c.beginPath(); c.moveTo(0, .08);
-      for (let i = 1; i <= 7; i++) c.lineTo(.08 * sin(i * 3.8 + j), i * (.1 + .03 * sin(j * 4)));
-      for (const [ink, w] of [["#181828", .035], ["#d8f6ff", .015], ["white", .006]]) {
-        c.strokeStyle = ink; c.lineWidth = w; c.stroke();
-      }
-    }
-  });
-}
-
-function sakuraWard() {
-  return paint(384, c => {
-    const grad = c.createRadialGradient(0, 0, .15, 0, 0, .98);
-    grad.addColorStop(0, "#ff7eb800");
-    grad.addColorStop(.55, "#ff7eb836");
-    grad.addColorStop(.86, "#ffc7e2aa");
-    grad.addColorStop(.93, "#fff6fbff");
-    grad.addColorStop(1, "#ff7eb800");
-    c.fillStyle = grad;
-    c.beginPath(); c.arc(0, 0, .98, 0, tau); c.fill();
-    c.strokeStyle = "#fff4d0dd";
-    c.lineWidth = .022;
-    c.beginPath(); c.arc(0, 0, .86, 0, tau); c.stroke();
-    c.lineWidth = .012;
-    c.beginPath(); c.arc(0, 0, .62, 0, tau); c.stroke();
-    // 5-petal blossom sigil inside the ward.
-    for (let i = 0; i < 5; i++) {
-      c.rotate(tau / 5);
-      c.beginPath();
-      c.moveTo(0, .2);
-      c.bezierCurveTo(-.34, .48, -.22, .85, 0, .74);
-      c.bezierCurveTo(.22, .85, .34, .48, 0, .2);
-      c.fillStyle = "#ff85bf44"; c.fill();
-      c.strokeStyle = "#fff5e0cc"; c.lineWidth = .014; c.stroke();
-    }
-  });
-}
-
-function whirlwind() {
-  return paint(384, c => {
-    for (let arm = 0; arm < 5; arm++) {
-      c.save();
-      c.rotate(arm * tau / 5);
-      c.beginPath();
-      for (let i = 0; i <= 48; i++) {
-        const t = i / 48, a = t * 2.9, r = .16 + t * .78;
-        if (!i) c.moveTo(r * cos(a), r * sin(a));
-        else c.lineTo(r * cos(a), r * sin(a));
-      }
-      c.strokeStyle = arm % 2 ? "#42f7cbcc" : "#d8ffffdd";
-      c.lineWidth = .045;
-      c.lineCap = "round";
-      c.stroke();
-      c.restore();
-    }
-  });
-}
-
-let cachedFxTextures = null;
-
-export function warmEffectTexturesPart1() {
-  if (cachedFxTextures?.p1) return;
-  cachedFxTextures ??= { maps: {} };
-  const m = cachedFxTextures.maps;
-  m.three = cracks();
-  m.cleave = paint(384, c => {
-    c.beginPath();
-    c.moveTo(-.75, -.92);
-    c.bezierCurveTo(.45, -.67, .83, .12, .55, .97);
-    c.bezierCurveTo(.7, .05, .09, -.57, -.75, -.92);
-    c.fillStyle = "#ffffff"; c.shadowBlur = 18; c.shadowColor = "#ffffff"; c.fill();
-    c.strokeStyle = "#fff"; c.lineWidth = .016; c.stroke();
-  });
-  m.skill = moon();
-  m.ward = sakuraWard();
-  m.whirl = whirlwind();
-  m.quake = wave("#8a1e09", "#ffba3a", Math.PI, true);
-  m.bloom = wave("#02634d", "#41ffad", Math.PI, true);
-  m.fan = wave("#982216", "#ff902f", Math.acos(.67));
-  m.crest = wave("#df5417", "#ffdf65", Math.acos(.67));
-  cachedFxTextures.p1 = true;
-}
-
-export function warmEffectTexturesPart2() {
-  if (cachedFxTextures?.p2) return;
-  cachedFxTextures ??= { maps: {} };
-  const m = cachedFxTextures.maps;
-  m.donut = wave("#8a1539", "#ffd08a");
-  m.circle = wave("#9d3a25", "#ffd496");
-  m.windone = swordWind("one", WIDE);
-  m.windtwo = swordWind("two", WIDE);
-  m.windchop = swordWind("chop", CHOP);
-  m.windthree = swordWind("three", -1);
-  cachedFxTextures.mark = paint(192, c => {
-    c.beginPath();
-    for (let i = 0; i < 16; i++) {
-      const a = tau * i / 16, r = i % 2 ? .105 : i % 4 ? .43 : .95;
-      c.lineTo(cos(a) * r, sin(a) * r);
-    }
-    c.closePath(); c.strokeStyle = "#37204dbc"; c.lineWidth = .052; c.stroke();
-    c.fillStyle = "white"; c.fill();
-  });
-  cachedFxTextures.petal = paint(64, c => {
-    c.beginPath(); c.moveTo(0, .89); c.bezierCurveTo(-.64, .12, -.78, -.93, -.14, -.89);
-    c.lineTo(0, -.63); c.lineTo(.14, -.89); c.bezierCurveTo(.78, -.93, .64, .12, 0, .89);
-    c.fillStyle = "white"; c.fill();
-  });
-  cachedFxTextures.charm = paint(128, c => {
-    c.fillStyle = "#fff3cd"; c.fillRect(-.48, -.92, .96, 1.84);
-    c.strokeStyle = "#bd311c"; c.lineWidth = .065; c.strokeRect(-.4, -.82, .8, 1.64);
-    c.fillStyle = "#bd311c"; c.font = "bold .7px serif"; c.textAlign = "center"; c.fillText("祓", 0, .26);
-  });
-  cachedFxTextures.p2 = true;
-}
-
-export function warmEffectTextures() {
-  warmEffectTexturesPart1();
-  warmEffectTexturesPart2();
-  return cachedFxTextures;
-}
 
 const trailMaterial = new T.MeshBasicMaterial({
   transparent: true, depthWrite: false, vertexColors: true, side: T.DoubleSide,
@@ -242,6 +37,7 @@ function swordTrail(scene) {
   const pool = Array.from({ length: 10 }, () => ({ age: 0, base: new T.Vector3(), tip: new T.Vector3() }));
   const active = [];
   const innerPts = [], outerPts = [];
+  const bandWidth = [1, .44, .09, 0], bandAlpha = [0, .5, .88, 1];
   const p = new T.Vector3(), base = new T.Vector3(), tip = new T.Vector3();
   const inner = new T.CatmullRomCurve3(), outer = new T.CatmullRomCurve3();
   let previous;
@@ -271,23 +67,17 @@ function swordTrail(scene) {
     inner.points = innerPts;
     outer.points = outerPts;
     const oldest = active[active.length - 1].age;
-    const [c0, c1, c2, c3] = palette;
-    const bands = [
-      [0, 0, c0[0], c0[1], c0[2], 0],
-      [1, .56, c1[0], c1[1], c1[2], .5],
-      [2, .91, c2[0], c2[1], c2[2], .88],
-      [3, 1, c3[0], c3[1], c3[2], 1],
-    ];
     for (let i = 0; i <= steps; i++) {
       const f = i / steps;
       inner.getPoint(f, base);
       outer.getPoint(f, tip);
       const fade = Math.max(0, 1 - (m.age - oldest) * 7 * f);
       const width = (.08 + .76 * sin(Math.PI * f)) * fade * widthMul;
-      for (const [j, u, r, g, blue, a] of bands) {
-        p.lerpVectors(tip, base, (1 - u) * width);
+      for (let j = 0; j < 4; j++) {
+        const rgb = palette[j];
+        p.lerpVectors(tip, base, bandWidth[j] * width);
         points.setXYZ(i * 4 + j, p.x, p.y, p.z);
-        colors.setXYZW(i * 4 + j, r, g, blue, a * fade);
+        colors.setXYZW(i * 4 + j, rgb[0], rgb[1], rgb[2], bandAlpha[j] * fade);
       }
     }
     const verts = (steps + 1) * 4;
@@ -324,14 +114,18 @@ function buildMergedCylinders(specs, segs) {
   return merged;
 }
 
-function resonance(scene, glow, reduced) {
+function resonance(scene, glow, reduced, models) {
+  const titleBell = temple(scene, glow, models);
   const shrine = new T.Group();
   const bronze = bell("shrine").children[0];
   bronze.material = bronze.material.clone();
   bronze.material.emissive.set(0x261700);
+  const twilight = { value: 1 };
   bronze.material.customProgramCacheKey = () => "shrine-bell-rim";
   bronze.material.onBeforeCompile = shader => {
-    shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
+    shader.uniforms.twilight = twilight;
+    shader.fragmentShader = "uniform float twilight;\n" + shader.fragmentShader.replace("#include <opaque_fragment>", `
+      outgoingLight *= twilight;
       float rim=1.-abs(dot(normal,normalize(vViewPosition)));
       outgoingLight+=vec3(1.,.47,.035)*pow(rim,3.)*2.;
       #include <opaque_fragment>`);
@@ -379,17 +173,41 @@ function resonance(scene, glow, reduced) {
   shell.visible = false;
   scene.add(shrine, shell);
   const ultTints = { kitsune: 0xffa329, oni: 0xff5a1f, tengu: 0x3ef7c9, miko: 0xff7fc4 };
-  const update = (b, camera) => {
+  // Darken the whole scene on entry, then trace the actual silhouette through the veil.
+  const veil = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({
+    transparent: true, depthTest: false, depthWrite: false, uniforms: { alpha: { value: 1 } },
+    vertexShader: "void main(){gl_Position=vec4(position.xy,0.,1.);}",
+    fragmentShader: "uniform float alpha; void main(){gl_FragColor=vec4(.02,.024,.059,alpha);}",
+  }));
+  const edge = new T.Mesh(titleBell.bell.geometry, new T.ShaderMaterial({
+    transparent: true, depthWrite: false, depthTest: false, blending: T.AdditiveBlending,
+    uniforms: veil.material.uniforms, vertexShader: shell.material.vertexShader,
+    fragmentShader: `uniform float alpha; varying vec3 n,v;
+      void main(){float rim=1.-abs(dot(normalize(n),normalize(v)));
+        gl_FragColor=vec4(1.,.72,.35,alpha*pow(rim,4.));}`,
+  }));
+  veil.visible = edge.visible = false;
+  veil.frustumCulled = false;
+  veil.renderOrder = 9;
+  edge.renderOrder = 10;
+  scene.add(veil);
+  titleBell.bell.add(edge);
+  const update = (b, camera, title) => {
     const m = b.cleared ? null : b.move;
     const tint = ultTints[b.heroId] ?? 0xffa329;
-    shrine.visible = m?.name === "ult" && !b.cleared;
+    const intro = title?.intro ?? 0;
+    veil.visible = edge.visible = intro > 0;
+    veil.material.uniforms.alpha.value = intro;
+    titleBell.frame(title, reduced.matches, camera);
+    shrine.visible = !title && m?.name === "ult" && !b.cleared;
     if (shrine.visible) {
       aura.material.color.setHex(tint);
       const k = Math.min(1, m.age / m.windup), hit = Math.max(0, m.age - m.windup);
       const strength = T.MathUtils.smoothstep(k, 0, .42) * (1 - T.MathUtils.smoothstep(hit, .08, .36));
-      shrine.position.set(b.x, 1.74 + (1 - strength) * 1.15, b.z);
+      const angle = Math.atan2(camera.position.x - b.x, camera.position.z - b.z);
+      shrine.position.set(b.x - 2 * sin(angle), 1.74 + (1 - strength) * 1.15, b.z - 2 * cos(angle));
       shrine.scale.setScalar(reduced.matches ? .65 : 1);
-      shrine.rotation.y = Math.atan2(camera.position.x - b.x, camera.position.z - b.z) - (camera.aspect < .87 ? 1.28 : .25);
+      shrine.rotation.y = angle - (camera.aspect < .87 ? 1.28 : .25);
       bronze.scale.setScalar(2.8 * strength);
       const release = Math.max(0, hit - .1);
       bronze.rotation.z = sin(release * 32) * .115 * strength;
@@ -407,6 +225,7 @@ function resonance(scene, glow, reduced) {
       shell.scale.setScalar(b.echo.radius);
     }
   };
+  update.titleObjects = [veil, titleBell.shrine, titleBell.shade, edge];
   update.warmObjects = [shrine, shell];
   return update;
 }
@@ -449,9 +268,10 @@ function shard(kind) {
   return geometry;
 }
 
-export function effects(scene, glow, instances, imprint, reduced, floorShadow) {
-  const { maps, mark, petal, charm: charmTex } = warmEffectTextures();
-  const trail = swordTrail(scene), trail2 = swordTrail(scene), echo = resonance(scene, glow, reduced);
+export async function effects(scene, glow, instances, imprint, reduced, floorShadow, art, models, nextFrame) {
+  const { mark, petal, charm: charmTex, ...maps } = art;
+  const trail = swordTrail(scene), trail2 = swordTrail(scene), echo = resonance(scene, glow, reduced, models);
+  await nextFrame();
   const soft = { transparent: true, depthWrite: false };
   const plane = new T.PlaneGeometry();
   const initCol = new T.Color(0xffffff);
@@ -504,13 +324,15 @@ export function effects(scene, glow, instances, imprint, reduced, floorShadow) {
   releaseWaveMesh(seedWave);
 
   const broken = [], waves = [], bits = [], flares = [], tracks = [];
-  const inverse = new T.Quaternion(), tilt = new T.Quaternion(), spin = new T.Euler();
+  const inverse = new T.Quaternion(), tilt = new T.Quaternion();
   const swordTip = new T.Vector3();
   function face(batch, camera, x, y, z, size, angle, tint, ratio = 1) {
     if (batch.count >= batch.instanceMatrix.count) return;
-    tilt.setFromEuler(spin.set(0, 0, angle));
-    inverse.copy(camera.quaternion).multiply(tilt);
-    imprint(batch, x, y, z, size, size * ratio, 1, 0, 0, 0, tint, inverse);
+    if (angle) {
+      tilt.set(0, 0, sin(angle * .5), cos(angle * .5));
+      inverse.copy(camera.quaternion).multiply(tilt);
+    }
+    imprint(batch, x, y, z, size, size * ratio, 1, 0, 0, 0, tint, angle ? inverse : camera.quaternion);
   }
   function ripple(type, o, radius, life, height, lean = 0, tintHex = 0xffffff) {
     const mesh = acquireWaveMesh(maps[type] ?? maps.circle, tintHex);
@@ -523,6 +345,7 @@ export function effects(scene, glow, instances, imprint, reduced, floorShadow) {
     return mesh;
   }
   function scatter(o, count, kind, tintOverride = null) {
+    if (reduced.matches) return;
     const flower = kind === "heal" || kind === "sakura";
     for (let i = 0; i < count && bits.length < 440; i++) {
       const a = i * 2.4 + Math.random(), speed = flower ? 1.2 + Math.random() * 2.5 : 2 + Math.random() * 6;
@@ -569,7 +392,7 @@ export function effects(scene, glow, instances, imprint, reduced, floorShadow) {
       case "impact": {
         const c = event.cast;
         if (c.kind === "fan") {
-          for (let j = 0; j < 3; j++) ripple(j ? "crest" : "fan", c, c.radius * (1.1 - j * .14), .32 + j * .045, .45 + j * .12, .05 - j * .04);
+          for (let j = 0; j < 2; j++) ripple(j ? "crest" : "fan", c, c.radius * (1.1 - j * .14), .32 + j * .045, .45 + j * .12, .05 - j * .04);
           break;
         }
         if (c.kind === "circle" || c.kind === "donut") ripple(c.kind, c, c.radius, .3, c.kind === "donut" ? .82 : .24);
@@ -622,7 +445,7 @@ export function effects(scene, glow, instances, imprint, reduced, floorShadow) {
         }
         for (const [i, e] of hits.entries()) {
           if (e.hp <= 0) broken.push({ x: e.x, z: e.z, kind: e.kind, final: e.id === GOAL, t: -.15, scale: e.heavy ? 1.36 : 1 });
-          if (i < 16 || sweep) flares.push({ x: e.x, y: e.heavy ? 1.54 : 1, z: e.z, type: m.name, vfx, t: 0, sweep, tint: heroTint });
+          if (i < 12 || sweep) flares.push({ x: e.x, y: e.heavy ? 1.54 : 1, z: e.z, type: m.name, vfx, t: 0, sweep, tint: heroTint });
           scatter(e, e.hp <= 0 ? 6 : 3, hero.id === "miko" ? "sakura" : m.name, e.hp <= 0 ? heavyTint : null);
         }
         break;
@@ -633,18 +456,74 @@ export function effects(scene, glow, instances, imprint, reduced, floorShadow) {
     for (const w of waves) releaseWaveMesh(w.mesh);
     broken.length = waves.length = bits.length = flares.length = tracks.length = 0;
   }
-  function frame(b, dt, camera, heroRigObj) {
+  const rippleRing = new T.Mesh(new T.RingGeometry(.979, 1, 96), new T.MeshBasicMaterial({
+    color: 0xe8b95a, transparent: true, depthWrite: false, blending: T.AdditiveBlending,
+  }));
+  rippleRing.rotation.x = -Math.PI / 2;
+  rippleRing.position.y = .035;
+  rippleRing.visible = false;
+  scene.add(rippleRing);
+  const landing = new T.Group();
+  for (const [inner, outer, color] of [[.69, .8, 0x131326], [.735, .77, 0xe8b85b]]) {
+    const ring = new T.Mesh(new T.RingGeometry(inner, outer, 80),
+      new T.MeshBasicMaterial({ color, transparent: true, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = .04 + landing.children.length * .002;
+    landing.add(ring);
+  }
+  landing.visible = false;
+  scene.add(landing);
+
+  function flourish(b, camera) {
+    const k = b.move.age / b.move.duration;
+    const fade = Math.min(1, k * 5, (1 - k) * 5);
+    const id = b.heroId, count = id === "kitsune" ? 5 : id === "tengu" ? 6 : 12;
+    for (let i = 0; i < count; i++) {
+      const a = tau * i / count + k * 3.8;
+      if (id === "kitsune") {
+        const r = .85 + .3 * sin(k * Math.PI);
+        face(halos, camera, cos(a) * r, .32 + i * .29 + k * .3, sin(a) * r, .34 * fade, .23 * sin(a), 0x6beeff, 1.7);
+      } else if (id === "oni") {
+        const u = Math.max(0, k - .28), r = .42 + u * 1.8;
+        imprint(chips, cos(a) * r, .08 + u * (4 + i % 3 - 6 * u), sin(a) * r,
+          .024 * fade, .085 * fade, .02 * fade, a, 0, a, 0xff8c3a);
+      } else if (id === "tengu") {
+        const u = (k * 2 + i / 6) % 1;
+        face(halos, camera, (u - .5) * 2.6, .28 + i * .26, .3, 1.3 * fade * sin(Math.PI * u), .22, 0x52f6c8, .048);
+      } else {
+        const r = .64 + sin(Math.PI * k) * .53;
+        face(petals, camera, r * cos(a), .28 + i * .14 + .26 * sin(a), r * sin(a), .14 * fade, a, 0xff8ec6, .67);
+      }
+    }
+  }
+
+  let ring = Infinity;
+  function frame(b, dt, camera, heroRigObj, title) {
     const heroDef = getHero(b.heroId);
     const { blade, blade2 } = heroRigObj;
     const trailWidth = b.heroId === "oni" ? 1.45 : b.heroId === "miko" ? 1.15 : 1.0;
-    trail(b, blade, heroDef.trailColors, trailWidth);
-    trail2(b, blade2, heroDef.trailColors, .85);
-    echo(b, camera);
+    trail(b, reduced.matches ? null : blade, heroDef.trailColors, trailWidth);
+    trail2(b, reduced.matches ? null : blade2, heroDef.trailColors, .85);
+    echo(b, camera, title);
+    landing.visible = !reduced.matches && title?.land < .26;
+    if (landing.visible) {
+      const progress = title.land / .26;
+      landing.scale.setScalar(1 - (1 - progress) ** 3);
+      for (const line of landing.children) line.material.opacity = 1 - progress * progress;
+    }
     for (const batch of batches) batch.count = 0;
+    ring = title ? title.ring : ring + dt;
+    rippleRing.visible = !reduced.matches && (ring < 1.6 || !!title?.halo);
+    if (rippleRing.visible) {
+      rippleRing.scale.setScalar(ring < 1.6 ? .5 + 8.5 * ring / 1.6 : .82);
+      rippleRing.material.opacity = ring < 1.6 ? .5 * (1 - ring / 1.6) : title.halo;
+    }
+    if (title && b.move && !reduced.matches) flourish(b, camera);
+    if (reduced.matches) broken.length = bits.length = flares.length = tracks.length = 0;
     const t = b.elapsed;
     for (let i = waves.length - 1; i >= 0; i--) {
       const w = waves[i], k = (w.t += dt) / w.life;
-      if (k >= 1) { releaseWaveMesh(w.mesh); waves.splice(i, 1); continue; }
+      if (k >= .985) { releaseWaveMesh(w.mesh); waves.splice(i, 1); continue; }
       w.mesh.visible = true;
       if (w.type.startsWith("wind")) {
         w.mesh.scale.setScalar(w.radius * 2);
@@ -673,7 +552,7 @@ export function effects(scene, glow, instances, imprint, reduced, floorShadow) {
         imprint(lances, f.x, y, f.z, .145 * weight, .031 * weight, s * .68, .12, a, 0, 0xfaffff);
       }
       const tint = f.type === "shot" || f.vfx === "beam" || f.vfx === "thrust" ? f.tint : 0xffaa22;
-      face(halos, camera, f.x, f.y, f.z, s * 1.45, 0, tint);
+      face(halos, camera, f.x, f.y, f.z, s * 1.23, 0, tint);
       face(stars, camera, f.x, f.y, f.z, s, f.vfx === "beam" ? .79 : .23, 0xfff8cc);
       if (f.type === "shot") for (const j of [-1, 1]) face(charm, camera, f.x + j * k, f.y + k, f.z, s * .21, j * k * 5, 0xffffff);
     }
@@ -819,7 +698,7 @@ export function effects(scene, glow, instances, imprint, reduced, floorShadow) {
         const h = age * (2.5 + j * .4);
         const x = e.x + r * .35 * sin(a + h), z = e.z + r * .35 * cos(a + h);
         imprint(chips, x, h + .52, z, .041, .105 * (1 - age), .04, 0, a, .3, 0xffe67a);
-        face(halos, camera, x, h + .52, z, .28 * (1 - age), 0, 0xffad23);
+        if (!(j % 2)) face(halos, camera, x, h + .52, z, .28 * (1 - age), 0, 0xffad23);
       }
     }
     if (!b.cleared && (b.boost || b.aiming)) {
@@ -846,7 +725,7 @@ export function effects(scene, glow, instances, imprint, reduced, floorShadow) {
       }
     }
   }
-  const textures = [...Object.values(maps), mark, petal, charmTex];
-  const warmObjects = [trail.mesh, trail2.mesh, seedWave, ...echo.warmObjects, ...batches];
-  return { react, clear, frame, textures, warmObjects };
+  const textures = Object.values(maps).filter(map => map !== maps.circle);
+  const warmObjects = [landing, trail.mesh, trail2.mesh, seedWave, ...echo.warmObjects, ...batches];
+  return { react, clear, frame, textures, warmObjects, titleObjects: [...echo.titleObjects, rippleRing] };
 }

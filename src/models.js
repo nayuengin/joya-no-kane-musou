@@ -71,7 +71,7 @@ const _color = new T.Color();
 const _v = new T.Vector3();
 
 // Bake a single indexed vertex-coloured BufferGeometry per rigid part.
-function buildGeometry(draw) {
+export function buildGeometry(draw) {
   const parts = [];
   function add(shape, color, x, y, z, rx = 0, ry = 0, rz = 0) {
     if (!shape.index) {
@@ -81,14 +81,16 @@ function buildGeometry(draw) {
       shape.setIndex(new T.BufferAttribute(idx, 1));
     }
     shape.deleteAttribute("uv");
-    const count = shape.attributes.position.count;
-    const colors = new Float32Array(count * 3);
-    _color.set(color);
-    const r = _color.r, g = _color.g, b = _color.b;
-    for (let i = 0; i < colors.length; i += 3) {
-      colors[i] = r; colors[i + 1] = g; colors[i + 2] = b;
+    if (color !== undefined) {
+      const count = shape.attributes.position.count;
+      const colors = new Float32Array(count * 3);
+      _color.set(color);
+      const r = _color.r, g = _color.g, b = _color.b;
+      for (let i = 0; i < colors.length; i += 3) {
+        colors[i] = r; colors[i + 1] = g; colors[i + 2] = b;
+      }
+      shape.setAttribute("color", new T.BufferAttribute(colors, 3));
     }
-    shape.setAttribute("color", new T.BufferAttribute(colors, 3));
     if (rx) shape.rotateX(rx);
     if (ry) shape.rotateY(ry);
     if (rz) shape.rotateZ(rz);
@@ -96,6 +98,7 @@ function buildGeometry(draw) {
     parts.push(shape);
   }
   draw({
+    add,
     ell: (c, x, y, z, a, b, d, rz = 0, n = 10) =>
       add(new T.SphereGeometry(1, n, Math.max(3, Math.floor(n / 2))).scale(a, b, d), c, x, y, z, 0, 0, rz),
     box: (c, x, y, z, w, h, d, rz = 0, ry = 0, rx = 0) =>
@@ -280,6 +283,14 @@ export function bell(kind) {
 }
 
 let cachedLanternGeo = null;
+
+export function installModels(models) {
+  cachedLanternGeo = models.lantern;
+  for (const kind of ["circle", "line", "fan", "donut", "shrine"]) {
+    bellGeoCache.set(kind, models[kind]);
+    if (kind !== "shrine") bellOutlineCache.set(kind, models[kind + "Outline"]);
+  }
+}
 
 export function lanternGeometry() {
   if (cachedLanternGeo) return cachedLanternGeo;

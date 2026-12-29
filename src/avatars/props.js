@@ -128,15 +128,24 @@ function kanabo(f, skin) {
     f.grid(`kanabo.stud${j}${k}`, 9, 4, (u, v, p) => { const e = v * PI * .56, t = u * TAU, h = cos(e) * q * .92, w = sin(e) * q; p.set(n[0] * (r * .985 + h) - n[1] * cos(t) * w, n[1] * (r * .985 + h) + n[0] * cos(t) * w, z + sin(t) * w); }, { skin, kind: METAL, paint: { solid: 0xc02846, shade: .7, gloss: .6 }, density: .3 });
   }
   // Rope with a knot and two paper streamers on both faces.
-  const straw = { skin, paint: { solid: 0xf6e8d0, shade: .6 } };
-  for (const i of SIDES) f.tube("kanabo.rope" + i, Array.from({ length: 28 }, (_, j) => { const a = j / 28 * TAU, t = a * 7 + (i > 0 ? PI : 0), r = .0655 + cos(t) * .0085; return [sin(a) * r, cos(a) * r, .2 + sin(t) * .0145]; }), .0128, { ...straw, loop: true, sides: 7, rings: 84 });
+  const straw = { skin, paint: { solid: 0xd9c7a0, shade: .6 } };
+  const lay = Array.from({ length: 108 }, (_, j) => {
+    const a = j / 108 * TAU, r = .066 + .0188 * cos(9 * a);
+    return [sin(a) * r, cos(a) * r, .2 + .021 * sin(9 * a)];
+  });
+  f.tube("kanabo.rope", lay.map((_, j) => [.066 * sin(j / 108 * TAU), .066 * cos(j / 108 * TAU), .2]),
+    [.019, .021], { ...straw, loop: true, up: [0, 0, 1], fixed: true, sides: 16, rings: 108 });
+  f.tube("kanabo.ropeGroove", lay, .0022, { skin, loop: true, sides: 6, rings: 144, paint: { solid: 0x8e7850 } });
   for (const s of SIDES) {
     for (const i of SIDES) f.tube(`kanabo.knot${s}${i}`, [[s * .066, -.012, .2], [s * .083, .012, .2 + i * .014], [s * .083, .046, .2 + i * .021], [s * .062, .066, .2 + i * .012]], t => .0125 + .0045 * sin(t * PI), { ...straw, sides: 8, rings: 8 });
     f.ball("kanabo.tuck" + s, [s * .083, .004, .2], [.0125, .0165, .0145], { ...straw, sides: 9, rows: 6 });
-    for (const i of SIDES) f.grid(`kanabo.paper${s}${i}`, 1, 6, (u, v, p) => {
-      const k = v * 3, fold = [0, .5, 0, .5, 0, .5, 0][Math.round(v * 6)] * .024 * -i, w = mix(.013, .0175, v), low = i > 0 ? .108 : .094;
-      p.set(s * (.0905 + .004 * sin(k * PI)), mix(-.004, -low, v) - (u - .5) * .018 * i, .2 + i * (.004 + .03 * v) + fold + (u - .5) * 2 * w);
-    }, { closed: false, skin, thick: .003, flip: s > 0, paint: { solid: 0xfdf7ec, shade: .3 } });
+    // Overlapping rectangular leaves share a short fold, with 2 mm radii at the corners.
+    const rows = [0, .00027, .001, .002, .052, .053, .05373, .054];
+    for (const n of [0, 1, 2]) f.grid(`kanabo.paper${s}.${n}`, 2, rows, (u, y, p) => {
+      const corner = max(0, .002 - min(y, .054 - y));
+      const half = .023 + Math.sqrt(max(0, .002 ** 2 - corner ** 2));
+      p.set(s * (.091 + .003 * n), -.004 - .053 * n - y, .2 + (n % 2 ? .012 : -.012) + (2 * u - 1) * half);
+    }, { closed: false, skin: bone("bladePaper" + s), thick: .003, flip: s < 0, paint: { solid: 0xfdf7ec, shade: .3 } });
   }
 }
 

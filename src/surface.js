@@ -9,7 +9,7 @@ const lighting = `
   float skin = step(.5, vKind) - step(1.5, vKind), hair = step(1.5, vKind) - step(2.5, vKind), metal = step(2.5, vKind) - step(3.5, vKind), face = step(3.5, vKind) - step(4.5, vKind), sheer = saturate((vKind - 4.5) * 2.);
   float soft = skin + face, wrap = dot(N, L) * .5 + .5, facing = saturate(dot(N, V));
   float blur = .108 + soft * .18 + hair * .04, lit = smoothstep(.4 - blur * .5, .4 + blur * .5, wrap), deep = 1. - smoothstep(.12, .27, wrap);
-  vec3 dyed = diffuseColor.rgb, light = sun * 1.08 + ambient * .76;
+  vec3 dyed = mix(diffuseColor.rgb, vec3(.96,.92,.94), saturate(-vKind)), light = sun * 1.08 + ambient * .76;
   light = mix(vec3(dot(light, vec3(.3333))), light, .2) * 1.05; // the paint is already balanced: lamps may only hint at their hue
   vec3 tint = mix(mix(vec3(.83, .82, .9), vec3(.82, .79, .87), hair), vec3(1., .93, .92), soft) * (1. - .13 * deep * (1. - face));
   vec3 outgoingLight = dyed * light * mix(tint, vec3(1.), lit);

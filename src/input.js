@@ -5,6 +5,7 @@ const keyboard = {
 
 const stick = document.querySelector("#stick");
 const buttons = [...document.querySelectorAll("[data-act]")];
+const actionButton = new Map(buttons.map(button => [button.dataset.act, button]));
 const held = new Map();
 const heldCounts = { light: 0, shot: 0 };
 // A tap throws where the body faces; holding this long starts aiming with the camera.
@@ -51,6 +52,7 @@ function press(id, act, now = performance.now()) {
   const prev = held.get(id);
   if (prev === "light" || prev === "shot") heldCounts[prev]--;
   held.set(id, act);
+  actionButton.get(act)?.classList.add("pressed");
   if (act === "shot" && !heldCounts.shot) shotSince = now;
   if (act === "light" || act === "shot") heldCounts[act]++;
   if (act && act !== "shot") pushEdge(act, now);
@@ -61,6 +63,10 @@ function releaseButton(id, cancelled = false, now = performance.now()) {
   if (prev === "light" || prev === "shot") heldCounts[prev]--;
   if (prev === "shot" && !cancelled) pushEdge("shot", now, now - shotSince >= AIM_AFTER ? camera.yaw + Math.PI : null);
   held.delete(id);
+  if (prev) {
+    for (const action of held.values()) if (action === prev) return;
+    actionButton.get(prev)?.classList.remove("pressed");
+  }
 }
 
 // Consumes at most one edge action per frame so substeps never duplicate a single click.
@@ -106,7 +112,7 @@ export function controls(b, now = performance.now(), consumeEdges = true) {
 export function bindInput(active, toggle) {
   const arena = document.querySelector("#arena");
 
-  let playing = false, tab = false, releasing = false;
+  let playing = false, tab = false, releasing = false, capture = false;
   const desktop = matchMedia("(any-pointer: fine)");
   function updateLock() {
     freeLook = playing && !tab && desktop.matches;
@@ -116,7 +122,7 @@ export function bindInput(active, toggle) {
         releasing = true;
         document.exitPointerLock();
       }
-    } else if (!releasing && document.pointerLockElement !== arena) {
+    } else if (capture && !releasing && document.pointerLockElement !== arena) {
       // Movement deltas still work inside the window when the browser denies capture.
       try {
         arena.requestPointerLock?.()?.catch(err => console.info("Windowed mouse", err.name));
@@ -160,9 +166,14 @@ export function bindInput(active, toggle) {
   for (const btn of buttons) {
     btn.onpointerdown = e => {
       if (!active() || tab) return;
+      // Before capture the hidden mouse cursor can still be over a touch button.
+      if (freeLook && e.pointerType === "mouse") return mouseDown(e);
       e.preventDefault();
       try { btn.setPointerCapture(e.pointerId); } catch {}
-      btn.classList.add("pressed");
+      if (e.pointerType !== "mouse" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        btn.animate([{ transform: "scale(.77)", opacity: 1 }, { transform: "scale(1)", opacity: 0 }],
+          { pseudoElement: "::after", duration: 460, easing: "cubic-bezier(.16,1,.3,1)" });
+      }
       press("btn:" + e.pointerId, btn.dataset.act);
       if (btn.dataset.act === "shot") drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
     };
@@ -176,13 +187,15 @@ export function bindInput(active, toggle) {
 
   // Track mouse buttons independently via mousedown/mouseup so pressing Right while holding Left
   // always fires a clean heavy-combo trigger (W3C PointerEvents reuses one pointerId for mouse chords).
-  arena.addEventListener("mousedown", e => {
+  function mouseDown(e) {
     if (!active() || tab || e.sourceCapabilities?.firesTouchEvents) return;
     e.preventDefault();
+    if (document.pointerLockElement !== arena) { capture = true; updateLock(); }
     if (e.button === 0) press("mouse:0", "light");
     else if (e.button === 2) press("mouse:2", "heavy");
     else if (e.button === 1) press("mouse:1", "shot");
-  });
+  }
+  arena.addEventListener("mousedown", mouseDown);
   function syncMouseButtons(buttonsMask) {
     // Reconcile held mouse buttons against live event bitmask to prevent stuck holds when mouseup occurs outside window.
     if (held.has("mouse:0") && !(buttonsMask & 1)) releaseButton("mouse:0", true);
@@ -194,6 +207,7 @@ export function bindInput(active, toggle) {
     if (!freeLook || !active() || e.sourceCapabilities?.firesTouchEvents) return;
     const dx = e.movementX, dy = e.movementY;
     if (dx || dy) {
+      if (!capture && navigator.userActivation?.isActive) { capture = true; updateLock(); }
       camera.manualUntil = performance.now() + 800;
       camera.yaw -= dx * .006;
       camera.pitch = Math.max(.1, Math.min(.91, camera.pitch + dy * .004));
@@ -214,7 +228,7 @@ export function bindInput(active, toggle) {
     if (!drag) drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
   };
   arena.onlostpointercapture = e => {
-    if (e.pointerType === "mouse") syncMouseButtons(0);
+    if (e.pointerType === "mouse" && document.pointerLockElement !== arena) syncMouseButtons(0);
   };
   window.addEventListener("pointermove", e => {
     if (e.pointerType === "mouse") {
@@ -269,7 +283,8 @@ export function bindInput(active, toggle) {
   }
   window.addEventListener("pointerup", release);
   window.addEventListener("pointercancel", release);
-  return enabled => {
+  return (enabled, captureNow = true) => {
+    capture = captureNow;
     playing = enabled;
     tab = false;
     clear();
