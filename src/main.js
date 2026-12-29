@@ -6,7 +6,7 @@ import { openDialog, closeDialog } from "./dialogs.js";
 import { selectedHero, showTitle, depart, skipDeparture } from "./title.js";
 import { deferPreparation, ensureViewReady, warmRoster, warmView } from "./view.js";
 import { bindInput, camera, controls, followCrowd } from "./input.js";
-import { setMusicScene, cue, preloadAudio, playBell } from "./audio.js";
+import { setMusicScene, cue, preloadAudio, playBell, speak, stopVoice } from "./audio.js";
 import { enroll, submission } from "./ranking.js";
 
 const $ = selector => document.querySelector(selector);
@@ -90,7 +90,7 @@ const el = {
 
 let b, view, ticket, last, frameId, combat = false, announcement, victory, countdown, lesson, best;
 let prevHud = {}, starting = false, pausePending = false, audioPending = false;
-let tickerIndex = 0, resultTimer;
+let tickerIndex = 0, resultTimer, voiceTimer;
 const timers = [];
 const animations = new WeakMap();
 const finishers = { llh: "LLH", lhh: "LHH", hl: "HL", hhl: "HHL", beam: "HL", heal: "HHL", ult: "LHH" };
@@ -174,11 +174,13 @@ function effects(event) {
     cue("step");
   } else if (event.type === "hurt") {
     cue(event.armored ? "armor" : "hurt");
+    if (!event.armored) speak(hid, "hurt");
     vibrate(18);
   } else if (event.type === "perfect") {
     const gain = Math.round(24 * b.hero.energyGain);
     announce(`ジャスト回避　＋${gain}`, "perfect", 520);
     cue("perfect");
+    speak(hid, "perfect");
   } else if (event.type === "heal") {
     animate(el.vitals, [{ opacity: .55 }, { opacity: 1 }], 680);
   } else if (event.type === "shot") cue("shot");
@@ -198,12 +200,19 @@ function effects(event) {
       el.cutin.hidden = false;
       prevHud.cutinHidden = false;
       cue(event.name);
+      speak(hid, event.name);
     } else if (event.name !== "shot") {
       vibrate(/^l[123]$|l$/.test(event.name) ? 8 : 14);
-      cue(hid + (getMove(b.hero, event.name).sfx === "slash" ? "Light" : "Heavy"), b.step);
+      const isSlash = getMove(b.hero, event.name).sfx === "slash";
+      cue(hid + (isSlash ? "Light" : "Heavy"), b.step);
       if (event.name === "llh" || event.name === "lllh") {
         cue("combo");
+        speak(hid, "finisher");
         announce(event.title, "", 760);
+      } else if (!isSlash) {
+        speak(hid, "heavy");
+      } else if (event.name === "l1" || event.name === "hl") {
+        speak(hid, "light");
       }
     }
   } else if (event.type === "dash") cue("dash");
@@ -510,6 +519,9 @@ function frame(now) {
     if (!victory) {
       setMusicScene("clear");
       playBell(.7);
+      clearTimeout(voiceTimer);
+      const winner = b.heroId;
+      voiceTimer = setTimeout(() => { if (b?.cleared && b.heroId === winner) speak(winner, "win"); }, 520);
       el.field.classList.add("cleared");
       clearTimeout(announcement);
       el.announce.textContent = "";
@@ -559,12 +571,16 @@ function pause() {
     return;
   }
   if (!combat) return;
+  clearTimeout(voiceTimer);
+  stopVoice();
   stop();
   setMusicScene(document.hidden ? "hidden" : "pause");
   openDialog(el.paused);
 }
 function home() {
   clearTimeout(resultTimer);
+  clearTimeout(voiceTimer);
+  stopVoice();
   stop();
   el.field.hidden = el.stop.hidden = true;
   el.title.hidden = el.title.inert = false;
@@ -574,6 +590,8 @@ function home() {
   el.play.focus({ preventScroll: true });
 }
 function prepareBattle() {
+  clearTimeout(voiceTimer);
+  stopVoice();
   b = new Battle(selectedHero);
   el.field.dataset.hero = b.heroId;
   el.keys.classList.remove("faded");

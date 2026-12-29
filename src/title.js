@@ -3,7 +3,7 @@ import { getHero, HERO_IDS } from "./heroes.js";
 import { DEFAULT_HERO, heroId } from "./rules.js";
 import { prepareHero } from "./avatars/index.js";
 import { deferPreparation, ensureViewReady } from "./view.js";
-import { cue, playBell } from "./audio.js";
+import { cue, playBell, speak } from "./audio.js";
 
 const $ = selector => document.querySelector(selector);
 const title = $("#title"), portrait = $("#portrait"), logo = $("h1"), play = $("#play");
@@ -158,6 +158,7 @@ function switchFrame(now) {
     if (reduced.matches) {
       $("#arena").getAnimations().forEach(a => a.cancel());
       $("#arena").animate([{ opacity: .15 }, { opacity: 1 }], 120);
+      speak(c.id, "select");
     } else preview.attack(moves[c.id]);
     c.swapped = now;
   }
@@ -165,6 +166,7 @@ function switchFrame(now) {
   const def = preview.hero.moves[moves[c.id]];
   cue(c.id + (def.sfx === "slash" ? "Light" : "Heavy"), 0, .3);
   if (!reduced.matches) {
+    speak(c.id, "select");
     streak.style.color = preview.hero.color;
     streak.animate([{ transform: "scaleX(0)", opacity: 1 },
       { transform: "scaleX(1)", opacity: 1, offset: .26 }, { transform: "scaleX(1)", opacity: 0 }],
