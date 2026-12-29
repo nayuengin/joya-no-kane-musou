@@ -721,7 +721,7 @@ function finish() {
   const result = b.cleared
     ? `【${b.hero.name}】で除夜の鐘108体を ${clock(b.ms)} で討伐！`
     : `【${b.hero.name}】で除夜の鐘を${b.kills.length}体討伐。残る煩悩はあと${GOAL - b.kills.length}個！`;
-  share.searchParams.set("text", `${result}　${damage}。最大${b.stats.best}連撃。\n#除夜の鐘無双`);
+  share.searchParams.set("text", `${result}　${damage}。最大${b.stats.best}連撃。\n#除夜の108本ノック`);
   share.searchParams.set("url", "https://joya.nayuengin.dev/");
   el.share.href = share.href;
   openDialog(el.result);

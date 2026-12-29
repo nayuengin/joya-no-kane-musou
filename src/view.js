@@ -526,7 +526,8 @@ async function createView(initialHero, renderer, sceneryReady) {
       title.wide = viewH <= 500 && camera.aspect >= 2;
       // A wider portrait lens keeps the striker in frame at the same projected hero height.
       const titleFov = portrait ? 68 : 35;
-      const target = portrait ? height * ({ kitsune: 1.78, oni: 1.59, tengu: 1.72, miko: 1.38 })[b.heroId]
+      const short = portrait && viewH <= 790;
+      const target = portrait ? height * (short ? 1.9 : ({ kitsune: 1.78, oni: 1.78, tengu: 1.72, miko: 1.38 })[b.heroId])
         : Math.max(height * 2.12, radius * 3.8 / camera.aspect);
       if (title.id !== b.heroId) {
         title.fromTop = title.top ?? height;
@@ -546,7 +547,7 @@ async function createView(initialHero, renderer, sceneryReady) {
       camera.lookAt(0, top * .49 * idle + (look.y + lift) * k, 0);
       camera.fov = titleFov * idle + (portrait ? 72 : 58) * k;
       camera.setViewOffset(viewW, viewH, portrait ? 0 : -.19 * viewW * idle,
-        portrait ? (b.heroId === "miko" ? .197 : b.heroId === "oni" ? .123 : .157) * viewH * idle : 0, viewW, viewH);
+        portrait ? (short ? .205 : b.heroId === "miko" ? .197 : b.heroId === "oni" ? .151 : .157) * viewH * idle : 0, viewW, viewH);
     }
     camera.updateMatrixWorld();
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
