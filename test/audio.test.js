@@ -1,6 +1,26 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { existsSync, statSync } from "node:fs";
 import { loadSettings, saveSettings, adjust, gains, sceneParams } from "../src/audioSettings.js";
+import { clips } from "../src/sounds.js";
+
+test("all 49 SFX clips have non-overlapping ranges and bell.mp3/strikes.mp3 exist", () => {
+  assert.ok(existsSync("public/bell.mp3") && statSync("public/bell.mp3").size > 100000);
+  assert.ok(existsSync("public/strikes.mp3") && statSync("public/strikes.mp3").size > 300000);
+  for (const required of ["knockdown", "wakeup", "clear", "fail", "bossIn", "bossOut", "small", "medium", "large", "hurt", "armor"]) {
+    assert.ok(Array.isArray(clips[required]) && clips[required].length === 2, `missing clip ${required}`);
+  }
+  const entries = Object.entries(clips).map(([key, [start, dur]]) => {
+    assert.ok(Number.isInteger(start) && start >= 0, `${key} start`);
+    assert.ok(Number.isInteger(dur) && dur >= 150 && dur <= 6000, `${key} dur ${dur}`);
+    return { key, start, end: start + dur };
+  }).sort((a, b) => a.start - b.start);
+  assert.equal(entries.length, 49);
+  for (let i = 1; i < entries.length; i++) {
+    assert.ok(entries[i].start >= entries[i - 1].end + 40,
+      `overlap/tight gap between ${entries[i - 1].key} and ${entries[i].key}`);
+  }
+});
 
 const defaults = { v: 1, music: 70, sfx: 80, musicOn: true, sfxOn: true, muted: false };
 const read = raw => loadSettings({ getItem: () => raw });
@@ -69,5 +89,6 @@ test("scene filter frequency, ducking, delay, release and immediate background s
   assert.deepEqual(sceneParams("ult"), { hz: 1400, gain: .6, seconds: .12 });
   assert.deepEqual(sceneParams("battle", "ult"), { hz: 18000, gain: 1, seconds: .3 });
   assert.deepEqual(sceneParams("clear"), { hz: 900, gain: .3, seconds: .4 });
+  assert.deepEqual(sceneParams("defeat"), { hz: 240, gain: .22, seconds: .45 });
   assert.equal(sceneParams("hidden"), null);
 });

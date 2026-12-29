@@ -1,75 +1,118 @@
-// Milliseconds in voices.mp3 (4 heroes x 10 lines, 90 ms silent gaps between clips).
+// Milliseconds in voices.mp3 (4 heroes x 15 lines = 60 clips, 90 ms silent gaps between clips).
 export const VOICE_KINDS = [
-  "select", "light", "heavy", "finisher", "beam", "heal", "ult", "perfect", "hurt", "win",
+  "select", "light", "light2", "light3", "heavy", "heavy2", "finisher",
+  "beam", "heal", "ult", "perfect", "hurt", "down", "defeat", "win",
 ];
+
+export const VOICE_GROUPS = {
+  light: ["light", "light2", "light3"],
+  heavy: ["heavy", "heavy2"],
+};
 
 export const voiceClips = {
   kitsuneSelect:   [60, 1430],
   kitsuneLight:    [1580, 570],
-  kitsuneHeavy:    [2240, 660],
-  kitsuneFinisher: [2990, 880],
-  kitsuneBeam:     [3960, 850],
-  kitsuneHeal:     [4900, 940],
-  kitsuneUlt:      [5930, 2540],
-  kitsunePerfect:  [8560, 990],
-  kitsuneHurt:     [9640, 810],
-  kitsuneWin:      [10540, 2320],
-  oniSelect:       [12950, 2500],
-  oniLight:        [15540, 680],
-  oniHeavy:        [16310, 1010],
-  oniFinisher:     [17410, 930],
-  oniBeam:         [18430, 1360],
-  oniHeal:         [19880, 1440],
-  oniUlt:          [21410, 2560],
-  oniPerfect:      [24060, 1140],
-  oniHurt:         [25290, 900],
-  oniWin:          [26280, 3100],
-  tenguSelect:     [29470, 1990],
-  tenguLight:      [31550, 1010],
-  tenguHeavy:      [32650, 1350],
-  tenguFinisher:   [34090, 1030],
-  tenguBeam:       [35210, 1380],
-  tenguHeal:       [36680, 1650],
-  tenguUlt:        [38420, 2860],
-  tenguPerfect:    [41370, 2070],
-  tenguHurt:       [43530, 730],
-  tenguWin:        [44350, 2230],
-  mikoSelect:      [46670, 2060],
-  mikoLight:       [48820, 640],
-  mikoHeavy:       [49550, 820],
-  mikoFinisher:    [50460, 1070],
-  mikoBeam:        [51620, 1330],
-  mikoHeal:        [53040, 1110],
-  mikoUlt:         [54240, 2390],
-  mikoPerfect:     [56720, 750],
-  mikoHurt:        [57560, 840],
-  mikoWin:         [58490, 3570],
+  kitsuneLight2:   [2240, 560],
+  kitsuneLight3:   [2890, 390],
+  kitsuneHeavy:    [3370, 660],
+  kitsuneHeavy2:   [4120, 680],
+  kitsuneFinisher: [4890, 880],
+  kitsuneBeam:     [5860, 850],
+  kitsuneHeal:     [6800, 940],
+  kitsuneUlt:      [7830, 2540],
+  kitsunePerfect:  [10460, 990],
+  kitsuneHurt:     [11540, 810],
+  kitsuneDown:     [12440, 1300],
+  kitsuneDefeat:   [13830, 1590],
+  kitsuneWin:      [15510, 2320],
+  oniSelect:       [17920, 2500],
+  oniLight:        [20510, 680],
+  oniLight2:       [21280, 500],
+  oniLight3:       [21870, 730],
+  oniHeavy:        [22690, 1010],
+  oniHeavy2:       [23790, 700],
+  oniFinisher:     [24580, 930],
+  oniBeam:         [25600, 1360],
+  oniHeal:         [27050, 1440],
+  oniUlt:          [28580, 2560],
+  oniPerfect:      [31230, 1140],
+  oniHurt:         [32460, 900],
+  oniDown:         [33450, 810],
+  oniDefeat:       [34350, 2480],
+  oniWin:          [36920, 3100],
+  tenguSelect:     [40110, 1990],
+  tenguLight:      [42190, 1010],
+  tenguLight2:     [43290, 480],
+  tenguLight3:     [43860, 390],
+  tenguHeavy:      [44340, 1350],
+  tenguHeavy2:     [45780, 1050],
+  tenguFinisher:   [46920, 1030],
+  tenguBeam:       [48040, 1380],
+  tenguHeal:       [49510, 1650],
+  tenguUlt:        [51250, 2860],
+  tenguPerfect:    [54200, 2070],
+  tenguHurt:       [56360, 730],
+  tenguDown:       [57180, 1600],
+  tenguDefeat:     [58870, 2610],
+  tenguWin:        [61570, 2230],
+  mikoSelect:      [63890, 2060],
+  mikoLight:       [66040, 640],
+  mikoLight2:      [66770, 510],
+  mikoLight3:      [67370, 380],
+  mikoHeavy:       [67840, 820],
+  mikoHeavy2:      [68750, 510],
+  mikoFinisher:    [69350, 1070],
+  mikoBeam:        [70510, 1330],
+  mikoHeal:        [71930, 910],
+  mikoUlt:         [72930, 2390],
+  mikoPerfect:     [75410, 750],
+  mikoHurt:        [76250, 840],
+  mikoDown:        [77180, 790],
+  mikoDefeat:      [78060, 1880],
+  mikoWin:         [80030, 3570],
 };
 
 const POLICY = {
-  light:    { priority: 0, cooldown: 1.05, gain: .44 },
-  heavy:    { priority: 1, cooldown: .75,  gain: .52 },
-  hurt:     { priority: 1, cooldown: .85,  gain: .52 },
-  finisher: { priority: 2, cooldown: .55,  gain: .60 },
-  perfect:  { priority: 2, cooldown: .55,  gain: .60 },
-  select:   { priority: 2, cooldown: .25,  gain: .62 },
-  beam:     { priority: 3, cooldown: .25,  gain: .68 },
-  heal:     { priority: 3, cooldown: .25,  gain: .68 },
-  ult:      { priority: 3, cooldown: .25,  gain: .74 },
-  win:      { priority: 4, cooldown: .10,  gain: .72 },
+  light:    { priority: 0, cooldown: .88, globalCooldown: .60, gain: .44 },
+  heavy:    { priority: 1, cooldown: .72, globalCooldown: .48, gain: .52 },
+  hurt:     { priority: 2, cooldown: .82, globalCooldown: 0,   gain: .54 },
+  finisher: { priority: 2, cooldown: .52, globalCooldown: .25, gain: .60 },
+  perfect:  { priority: 2, cooldown: .52, globalCooldown: 0,   gain: .60 },
+  select:   { priority: 2, cooldown: .25, globalCooldown: 0,   gain: .62 },
+  down:     { priority: 3, cooldown: .90, globalCooldown: 0,   gain: .68 },
+  beam:     { priority: 3, cooldown: .25, globalCooldown: 0,   gain: .68 },
+  heal:     { priority: 3, cooldown: .25, globalCooldown: 0,   gain: .68 },
+  ult:      { priority: 4, cooldown: .25, globalCooldown: 0,   gain: .74 },
+  defeat:   { priority: 5, cooldown: .10, globalCooldown: 0,   gain: .74 },
+  win:      { priority: 5, cooldown: .10, globalCooldown: 0,   gain: .74 },
 };
+
+export function baseVoiceKind(kind) {
+  if (kind === "light2" || kind === "light3") return "light";
+  if (kind === "heavy2") return "heavy";
+  return kind;
+}
+
+export function pickVoiceKind(kind, lastVariant = null) {
+  const base = baseVoiceKind(kind);
+  const group = VOICE_GROUPS[base];
+  if (!group) return kind;
+  const idx = group.indexOf(lastVariant);
+  return group[(idx + 1) % group.length];
+}
 
 export function voiceClipKey(heroId, kind) {
   return heroId + kind[0].toUpperCase() + kind.slice(1);
 }
 
 export function voicePolicy(kind) {
-  return POLICY[kind] ?? POLICY.light;
+  return POLICY[baseVoiceKind(kind)] ?? POLICY.light;
 }
 
-export function shouldSpeak(kind, now, active, lastAt) {
+export function shouldSpeak(kind, now, active, lastAt, lastAnyKiai = -10) {
   const p = voicePolicy(kind);
   if (now - lastAt < p.cooldown) return false;
+  if (p.globalCooldown && now - lastAnyKiai < p.globalCooldown) return false;
   if (active && now < active.endTime) {
     if (kind === "select") return true;
     return p.priority > active.priority;

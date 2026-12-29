@@ -2,11 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, statSync } from "node:fs";
 import { HERO_IDS } from "../src/heroes.js";
-import { VOICE_KINDS, voiceClips, voiceClipKey, voicePolicy, shouldSpeak } from "../src/voices.js";
+import { VOICE_KINDS, voiceClips, voiceClipKey, voicePolicy, shouldSpeak, pickVoiceKind } from "../src/voices.js";
 
-test("all 4 heroes have valid non-overlapping voice clip ranges and public/voices.mp3 exists", () => {
+test("all 4 heroes have valid non-overlapping 60-clip voice ranges and public/voices.mp3 exists", () => {
   assert.ok(existsSync("public/voices.mp3"), "public/voices.mp3 must exist");
   assert.ok(statSync("public/voices.mp3").size > 100000, "public/voices.mp3 must be non-empty");
+  assert.equal(VOICE_KINDS.length, 15, "must include attack variations, down, and defeat lines");
   const entries = [];
   for (const hero of HERO_IDS) {
     for (const kind of VOICE_KINDS) {
@@ -19,6 +20,7 @@ test("all 4 heroes have valid non-overlapping voice clip ranges and public/voice
       entries.push({ key, start, end: start + dur });
     }
   }
+  assert.equal(entries.length, 60);
   entries.sort((a, b) => a.start - b.start);
   for (let i = 1; i < entries.length; i++) {
     assert.ok(entries[i].start >= entries[i - 1].end + 50,
@@ -26,22 +28,54 @@ test("all 4 heroes have valid non-overlapping voice clip ranges and public/voice
   }
 });
 
-test("voice priority allows arts and victory to preempt light kiai while preventing spam", () => {
+test("voice variation rotation avoids back-to-back repeats and anti-spam throttle protects rapid combat", () => {
   const light = voicePolicy("light");
   const heavy = voicePolicy("heavy");
   const finisher = voicePolicy("finisher");
+  const down = voicePolicy("down");
   const ult = voicePolicy("ult");
+  const defeat = voicePolicy("defeat");
   const win = voicePolicy("win");
   assert.ok(light.priority < heavy.priority);
-  assert.ok(heavy.priority <= finisher.priority);
-  assert.ok(finisher.priority < ult.priority);
+  assert.ok(heavy.priority < finisher.priority);
+  assert.ok(finisher.priority < down.priority);
+  assert.ok(down.priority < ult.priority);
   assert.ok(ult.priority < win.priority);
+  assert.equal(defeat.priority, win.priority);
 
-  const active = { priority: ult.priority, endTime: 10.5 };
-  assert.equal(shouldSpeak("light", 9.0, active, -10), false);
-  assert.equal(shouldSpeak("win", 9.0, active, -10), true);
-  assert.equal(shouldSpeak("light", 5.2, null, 4.9), false);
-  assert.equal(shouldSpeak("light", 6.2, null, 4.9), true);
+  // Variation rotation for light (3 variants) and heavy (2 variants) never repeats consecutive clips
+  let prev = null;
+  const seenLight = new Set();
+  for (let i = 0; i < 6; i++) {
+    const next = pickVoiceKind("light", prev);
+    assert.notEqual(next, prev, `light variant repeated: ${next}`);
+    seenLight.add(next);
+    prev = next;
+  }
+  assert.equal(seenLight.size, 3, "light must cycle across all 3 attack shout variants");
+
+  let prevH = null;
+  const seenHeavy = new Set();
+  for (let i = 0; i < 4; i++) {
+    const next = pickVoiceKind("heavy", prevH);
+    assert.notEqual(next, prevH, `heavy variant repeated: ${next}`);
+    seenHeavy.add(next);
+    prevH = next;
+  }
+  assert.equal(seenHeavy.size, 2, "heavy must cycle across both heavy shout variants");
+
+  // Priority & global kiai anti-spam checks
+  const activeUlt = { priority: ult.priority, endTime: 10.5 };
+  assert.equal(shouldSpeak("light", 9.0, activeUlt, -10, -10), false);
+  assert.equal(shouldSpeak("win", 9.0, activeUlt, -10, -10), true);
+  assert.equal(shouldSpeak("defeat", 9.0, activeUlt, -10, -10), true);
+  assert.equal(shouldSpeak("down", 9.0, { priority: finisher.priority, endTime: 10.0 }, -10, 8.9), true);
+  assert.equal(shouldSpeak("light", 5.2, null, 4.9, 4.9), false);
+  assert.equal(shouldSpeak("light", 5.5, null, -10, 5.2), false, "global kiai cooldown must prevent rapid cross-shout spam");
+  assert.equal(shouldSpeak("finisher", 5.10, null, -10, 5.0), false, "finisher must respect short globalCooldown to avoid cutting off light start");
+  assert.equal(shouldSpeak("finisher", 5.30, { priority: light.priority, endTime: 5.6 }, -10, 5.0), true, "finisher may speak cleanly after 250ms globalCooldown");
+  assert.equal(shouldSpeak("finisher", 5.10, null, -10, 5.0), false, "heavy -> finisher within 100ms is throttled");
+  assert.equal(shouldSpeak("light", 6.2, null, 4.9, 5.2), true);
 });
 
 test("audio voice playback keeps latest pending select, respects suspended context, and backs off on decode failure", async () => {
@@ -168,6 +202,39 @@ test("audio voice playback keeps latest pending select, respects suspended conte
     await new Promise(r => setTimeout(r, 20));
     assert.equal(started.length, 1, "fresh light voice must play after expired ult pending is discarded");
     assert.equal(started[0].offset, voiceClips[voiceClipKey("kitsune", "light")][0]);
+
+    // 5. Fast hero switching plays each new hero's select voice without cross-hero cooldown blocking (Codex LOW-01)
+    started.length = 0;
+    ctxTime = 10.0;
+    mod3.speak("kitsune", "select");
+    ctxTime = 10.1;
+    mod3.speak("oni", "select");
+    ctxTime = 10.18;
+    mod3.speak("tengu", "select");
+    assert.equal(started.length, 3, "switching between distinct heroes within 250ms must play each hero's select line");
+    assert.equal(started[2].offset, voiceClips[voiceClipKey("tengu", "select")][0]);
+
+    // 6. Long finale SFX (`clear` / `fail`) are cleanly stopped by stopFinaleSfx() on skip/retry (Codex MEDIUM-04)
+    started.length = 0;
+    ctxTime = 15.0;
+    mod3.cue("clear");
+    assert.equal(started.length, 1, "clear cue must start");
+    const clearSrc = started[0].src;
+    mod3.stopFinaleSfx();
+    assert.equal(clearSrc.stopped, true, "stopFinaleSfx() must fade & stop active clear SFX");
+    assert.ok(clearSrc.stopAt > ctxTime, "non-immediate stop must schedule short fade-out");
+
+    // 7. Muting SFX / master suppresses subsequent speak() and cue() cleanly
+    started.length = 0;
+    mod3.applySettings({ ...mod3.settings, sfxOn: false });
+    ctxTime = 17.0;
+    mod3.speak("kitsune", "ult");
+    mod3.cue("fail");
+    assert.equal(started.length, 0, "sfxOn=false must block both voice and SFX");
+    mod3.applySettings({ ...mod3.settings, sfxOn: true, muted: true });
+    ctxTime = 18.0;
+    mod3.speak("kitsune", "ult");
+    assert.equal(started.length, 0, "muted=true must block voice");
   } finally {
     Object.assign(globalThis, saved);
   }

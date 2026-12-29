@@ -377,7 +377,35 @@ export async function effects(scene, glow, instances, imprint, reduced, floorSha
         if (event.armored) {
           ripple("quake", b, 2.5, .28, .9, 0, 0xffcc44);
           scatter(b, 16, "hit", 0xffd24c);
+        } else if (event.knockdown) {
+          ripple("quake", b, event.fatal ? 5.6 : 3.4, event.fatal ? .62 : .42, .8, 0, event.fatal ? 0xff2820 : 0xff6230);
+          ripple("three", b, event.fatal ? 6.4 : 3.8, event.fatal ? .55 : .36, .12, 0, 0xc4271b);
+          scatter(b, event.fatal ? 56 : 34, "hit", event.fatal ? 0xff3b28 : 0xff8844);
+        } else {
+          scatter(b, 12, "hit", 0xff6b44);
         }
+        break;
+      case "slam":
+        ripple("quake", event, 2.4, .34, .12, 0, 0xd8e8ff);
+        scatter(event, 26, "brake");
+        break;
+      case "wakeup":
+        if (event.roll) {
+          ripple("three", b, 2.4, .26, .12, 0, heroTint);
+          scatter(b, 14, "snow");
+        }
+        break;
+      case "victoryBurst":
+        ripple("ward", b, 6.2, 1.15, .10, 0, 0xffe3a0);
+        ripple("bloom", b, 8.4, 1.25, .12, 0, heroTint);
+        ripple("ward", b, 10.8, 1.35, .08, 0, 0xffd066);
+        scatter(b, 80, "heal", 0xffe3a0);
+        scatter(b, 56, "sakura", hero.id === "miko" ? 0xff9ad0 : heroTint);
+        break;
+      case "defeatBurst":
+        ripple("quake", b, 6.8, .95, .11, 0, 0xc4271b);
+        ripple("three", b, 8.2, 1.1, .08, 0, 0x5c0c14);
+        scatter(b, 64, "hit", 0xe03224);
         break;
       case "heal": {
         const healTint = hero.id === "oni" ? 0xff9244 : hero.id === "tengu" ? 0x52f6c8 : hero.id === "miko" ? 0xff8ec6 : 0xffffff;

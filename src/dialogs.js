@@ -24,7 +24,7 @@ for (const dialog of document.querySelectorAll("dialog")) {
   const h2 = dialog.querySelector("h2");
   h2.id = dialog.id + "Title";
   dialog.setAttribute("aria-labelledby", h2.id);
-  h2.insertAdjacentHTML("beforebegin", '<div class="corners" aria-hidden="true">' +
+  dialog.insertAdjacentHTML("afterbegin", '<div class="corners" aria-hidden="true">' +
     '<svg><use href="/ornament.svg#corner"/></svg>'.repeat(4) + '</div>');
   dialog.oncancel = e => {
     e.preventDefault();

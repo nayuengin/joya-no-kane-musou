@@ -65,23 +65,39 @@ test("real foot meshes never sink more than 3 mm below floor across dash, kneel,
   for (const id of HERO_IDS) {
     const rig = heroRig(id), [body] = rig.root.children.filter(o => o.isSkinnedMesh);
     const footIdx = FOOT_PARTS[id].map(n => partIndices(id, n));
-    for (const mode of ["dash", "kneel", "jump", "h1", "hh", "llh", "lhh"]) {
+    for (const mode of ["dash", "kneel", "down", "defeat", "jump", "h1", "hh", "llh", "lhh"]) {
       const b = Object.assign(new Battle(id), { enemies: [], next: Infinity, facing: 0, away: Math.PI, energy: 100 });
       rig.root.rotation.y = 0; rig.lastMove = rig.from = rig.shown = null;
       if (mode === "kneel") Object.assign(b, { kneel: true, recoil: .25 });
+      else if (mode === "down") Object.assign(b, { kneel: true, down: 1.12, downDur: 1.12, recoil: .38, recoilDur: .38, knockDist: 3.6, vy: 4.4 });
+      else if (mode === "defeat") Object.assign(b, { hp: 0, kneel: true, down: 1.2, downDur: 1.2, recoil: .42, recoilDur: .42, knockDist: 3.2, vy: 3.4 });
       else if (mode !== "dash" && mode !== "jump") b.attack(mode);
       pose(rig, b, DT);
       let worst = Infinity;
-      const steps = mode === "jump" ? 65 : 45;
+      const steps = mode === "down" ? 75 : mode === "jump" || mode === "defeat" ? 65 : 45;
       for (let f = 1; f <= steps; f++) {
-        b.update(DT, {
-          dash: mode === "dash" && f === 1,
-          jump: mode === "jump" && f === 1,
-          z: mode === "dash" ? 1 : 0,
-        });
+        if (mode === "defeat") {
+          // Mirror production main.js defeat slow-mo collapse progression including b.down decrement (Codex MEDIUM-06)
+          const slowDt = DT * (f * DT < .72 ? .30 : .65);
+          b.elapsed += slowDt;
+          if (b.recoil > 0) b.recoil = Math.max(0, b.recoil - slowDt);
+          b.vy -= 24 * slowDt;
+          b.y = Math.max(0, b.y + b.vy * slowDt);
+          if (!b.y) b.vy = 0;
+          b.down = Math.max(.001, b.down - slowDt);
+        } else {
+          b.update(DT, {
+            dash: mode === "dash" && f === 1,
+            jump: mode === "jump" && f === 1,
+            z: mode === "dash" ? 1 : 0,
+          });
+        }
         pose(rig, b, DT);
         rig.root.updateMatrixWorld(true);
         worst = Math.min(worst, minSoleMeshY(rig, body, footIdx, `${id} ${mode} f${f}`));
+      }
+      if (mode === "defeat") {
+        assert.ok(b.downDur - b.down > .25, `${id} defeat test must reach full collapsed pose (downElapsed=${(b.downDur - b.down).toFixed(3)})`);
       }
       assert.ok(worst >= -.003, `${id} ${mode} sole mesh sank to ${(worst * 1000).toFixed(1)} mm`);
     }

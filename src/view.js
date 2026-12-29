@@ -406,10 +406,26 @@ async function createView(initialHero, renderer, sceneryReady) {
     if (event.type === "impact") zones.impact(event.cast);
     if (!reduced.matches && (event.type === "hurt" || event.type === "perfect")) {
       const dodge = event.type === "perfect";
-      vignette = { color: dodge ? "#6beeff" : event.armored ? "#e8b95a" : "#c4271b",
-        alpha: dodge ? .6 : .68, width: dodge || event.armored ? .04 : .05, duration: dodge ? .37 : .34, age: 0 };
+      vignette = {
+        color: dodge ? "#6beeff" : event.armored ? "#e8b95a" : event.fatal ? "#9e0e14" : "#c4271b",
+        alpha: dodge ? .6 : event.fatal ? .92 : event.knockdown ? .82 : .68,
+        width: dodge || event.armored ? .04 : event.knockdown ? .09 : .05,
+        duration: dodge ? .37 : event.fatal ? 2.4 : event.knockdown ? .58 : .34,
+        age: 0,
+      };
+      if (event.knockdown) impactFlash = event.fatal ? .15 : .085;
     }
-    if (event.type === "hurt" || event.type === "echo") kick = event.armored ? .08 : .14;
+    if (event.type === "victoryBurst" && !reduced.matches) {
+      impactFlash = .18;
+      kick = .24;
+      vignette = { color: "#ffe3a0", alpha: .72, width: .08, duration: 1.1, age: 0 };
+    }
+    if (event.type === "defeatBurst" && !reduced.matches) {
+      impactFlash = .16;
+      kick = .30;
+    }
+    if (event.type === "slam") kick = Math.max(kick, .16);
+    if (event.type === "hurt" || event.type === "echo") kick = event.armored ? .08 : event.fatal ? .30 : event.knockdown ? .22 : .14;
     if (event.type === "land" && event.bell.heavy) kick = .21;
     if (event.type !== "slash") return;
     const { move, hits } = event;
@@ -432,7 +448,7 @@ async function createView(initialHero, renderer, sceneryReady) {
 
   batches.push(floorShadow, eyes);
 
-  function frame(b, dt, yaw, pitch, finale = 0, title = null) {
+  function frame(b, dt, yaw, pitch, finale = 0, title = null, defeat = 0) {
     // Fix the battle budget on entry. A resize event is the only change during play.
     if (previous !== b) {
       inBattle = !title;
@@ -460,6 +476,7 @@ async function createView(initialHero, renderer, sceneryReady) {
     if (title && title.turn) hero.root.rotation.y = b.facing;
     const cutIn = b.move?.name === "ult" && b.move.age < b.move.windup;
     if (finale && finale < .75) dt *= .55;
+    else if (defeat && defeat < .72) dt *= .28;
     pose(hero, b, dt, finale, title);
     const crowd = title ? 0 : Math.min(1, b.enemies.length / 22);
     const targetDistance = camera.aspect < .87 ? 10 + crowd * 3 : 8.1 + crowd * 2.3;
@@ -481,16 +498,26 @@ async function createView(initialHero, renderer, sceneryReady) {
       lift += 3.62 * k * (1 - pull);
       if (t >= 1.35 || finale >= .6) chime = null;
     }
-    const result = reduced.matches ? Number(finale >= 2.3) : T.MathUtils.smoothstep(finale, .78, 1.67);
+    const result = reduced.matches ? Number(finale >= 1.2) : T.MathUtils.smoothstep(finale, .42, 1.72);
     const portrait = camera.aspect < .87;
-    const panel = viewH <= 500 && camera.aspect > 1 ? T.MathUtils.smoothstep(finale, 1.85, 2.3) : 0;
     if (result) {
-      pitch += (.11 - pitch) * result;
-      zoom += ((portrait ? PORTRAIT[b.heroId][0] * (b.heroId === "kitsune" ? 2.08 : 1.72) : 3.32) - distance) * result;
-      zoom += panel * Math.max(0, 2.1 - camera.aspect) * 3;
-      const turn = b.facing + .36 - yaw;
+      pitch += (.06 - pitch) * result;
+      zoom += ((portrait ? PORTRAIT[b.heroId][0] * (b.heroId === "kitsune" ? 1.88 : 1.62) : 3.45) - distance) * result;
+      const orbitSweep = reduced.matches ? 0 : .34 * sin(finale * .7);
+      const turn = b.facing + .24 + orbitSweep - yaw;
       yaw += Math.atan2(sin(turn), cos(turn)) * result;
-      lift += result * (portrait ? PORTRAIT[b.heroId][0] * .49 - 1.25 : -.15);
+      // Lift look target gently so the entire hero (fox ears to zori feet) stands unobstructed above the bottom cinema bar.
+      lift += result * (portrait ? PORTRAIT[b.heroId][0] * .58 - .72 : .18);
+    }
+    if (defeat > 0) {
+      const defK = reduced.matches ? 1 : T.MathUtils.smoothstep(defeat, .14, 1.45);
+      const punch = reduced.matches ? 0 : Math.sin(Math.min(1, defeat / .42) * Math.PI);
+      // Swoop in to an absolute close-medium distance so the collapsed hero fills the lower-center dramatically.
+      const targetDist = portrait ? 5.1 : 4.2;
+      pitch += (.22 - pitch) * defK;
+      zoom += (-1.2 * punch) + (targetDist - distance) * defK;
+      yaw += .62 * defK;
+      lift += (portrait ? .24 : .16) * defK;
     }
     const follow = title ? 0 : 1 - Math.exp(-dt * 13);
     const edge = 1 - .1 * T.MathUtils.smoothstep(Math.hypot(b.x, b.z), 10, 14) * (1 - result);
@@ -507,18 +534,10 @@ async function createView(initialHero, renderer, sceneryReady) {
     camera.position.set(look.x + sin(yaw) * h + shake * sin(nowMs * .091),
       look.y + (distance + zoom) * sin(pitch) + shake * cos(nowMs * .082), look.z + cos(yaw) * h);
     camera.lookAt(look.x, look.y + lift, look.z);
-    if (result && (portrait || viewW >= 1100)) {
-      const fox = portrait && b.heroId === "kitsune";
-      const offset = portrait ? (fox ? -.068 * viewW : 0) : viewW / 2 - Math.min(460, viewW * .34);
-      camera.setViewOffset(viewW, viewH, offset * result,
-        portrait ? viewH * (fox ? .267 : .245) * result : 0, viewW, viewH);
-    }
     if (focus) {
       camera.position.x += (lastBell.x - look.x) * focus;
       camera.position.z += (lastBell.z - look.z) * focus;
     }
-    if (panel && viewW >= 800 && viewW < 1100) camera.setViewOffset(viewW, viewH, .294 * viewW * panel, 0, viewW, viewH);
-    else if (panel) camera.translateX(panel * Math.min(1.28, Math.max(0, 3.1 - camera.aspect)));
     if (title) {
       const [height, radius] = PORTRAIT[b.heroId];
       const k = title.turn, idle = 1 - k;
@@ -551,7 +570,7 @@ async function createView(initialHero, renderer, sceneryReady) {
     }
     camera.updateMatrixWorld();
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    environment(dt * (b.slow ? .2 : 1), camera, finale, b.slow, hero.root.position, b.enemies[0]?.drop && b.enemies[0].heavy, lastBell, reduced.matches, frustum, title, hero);
+    environment(dt * (b.slow ? .2 : 1), camera, finale, b.slow, hero.root.position, b.enemies[0]?.drop && b.enemies[0].heavy, lastBell, reduced.matches, frustum, title, hero, defeat);
     for (const batch of batches) batch.count = 0;
     zones.frame(b, dt);
     if (ghostActive) {
@@ -583,6 +602,7 @@ async function createView(initialHero, renderer, sceneryReady) {
       const depth = (x - b.x) * sinYaw + (z - b.z) * cosYaw;
       const lateral = Math.abs((x - b.x) * cosYaw - (z - b.z) * sinYaw);
       const hide = !lastBell && (depth > h * .58 || (depth > -.16 && lateral < scale * 1.12 + .21) || (e.drop && depth > 0));
+      if (hide && defeat > .25) return;
       const group = bells[e.kind];
       const batch = hide ? group.near : group.body;
       const sx = scale / Math.sqrt(stretch);

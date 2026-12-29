@@ -6,7 +6,7 @@ import { openDialog, closeDialog } from "./dialogs.js";
 import { selectedHero, showTitle, depart, skipDeparture } from "./title.js";
 import { deferPreparation, ensureViewReady, warmRoster, warmView } from "./view.js";
 import { bindInput, camera, controls, followCrowd } from "./input.js";
-import { setMusicScene, cue, preloadAudio, playBell, speak, stopVoice } from "./audio.js";
+import { setMusicScene, cue, preloadAudio, playBell, speak, stopVoice, stopFinaleSfx } from "./audio.js";
 import { enroll, submission } from "./ranking.js";
 
 const $ = selector => document.querySelector(selector);
@@ -21,6 +21,12 @@ const el = {
   heroBadge: $("#heroBadge"),
   cutin: $("#cutin"),
   cutinTitle: $("#cutin b"),
+  finale: $("#finale"),
+  finaleKicker: $("#finaleKicker"),
+  finaleHeading: $("#finaleHeading"),
+  finaleSeal: $("#finaleSeal"),
+  finaleSub: $("#finaleSub"),
+  finaleSkip: $("#finaleSkip"),
   ticker: $("#ticker").children,
   stamp: $("#stamp"),
   keys: $(".keys"),
@@ -88,9 +94,10 @@ const el = {
   },
 };
 
-let b, view, ticket, last, frameId, combat = false, announcement, victory, countdown, lesson, best;
-let prevHud = {}, starting = false, pausePending = false, audioPending = false;
-let tickerIndex = 0, resultTimer, voiceTimer;
+let b, view, ticket, last, frameId, combat = false, announcement, victory, defeat = 0, countdown, lesson, best;
+let prevHud = {}, starting = false, pausePending = false, audioPending = false, finaleCuePlayed = false, finaleVoicePlayed = false;
+let finaleSuspended = false, finaleSkipFocused = false;
+let tickerIndex = 0, resultTimer;
 const timers = [];
 const animations = new WeakMap();
 const finishers = { llh: "LLH", lhh: "LHH", hl: "HL", hhl: "HHL", beam: "HL", heal: "HHL", ult: "LHH" };
@@ -172,10 +179,24 @@ function effects(event) {
     cue("jump");
   } else if (event.type === "brake" && event.landed) {
     cue("step");
+  } else if (event.type === "slam") {
+    cue("land");
+  } else if (event.type === "wakeup") {
+    cue("wakeup");
   } else if (event.type === "hurt") {
-    cue(event.armored ? "armor" : "hurt");
-    if (!event.armored) speak(hid, "hurt");
-    vibrate(18);
+    if (event.fatal) {
+      cue("knockdown");
+      vibrate(45);
+    } else if (event.knockdown) {
+      cue("knockdown");
+      speak(hid, "down");
+      announce("ダウン！", "down", 760);
+      vibrate(36);
+    } else {
+      cue(event.armored ? "armor" : "hurt");
+      if (!event.armored) speak(hid, "hurt");
+      vibrate(18);
+    }
   } else if (event.type === "perfect") {
     const gain = Math.round(24 * b.hero.energyGain);
     announce(`ジャスト回避　＋${gain}`, "perfect", 520);
@@ -211,7 +232,7 @@ function effects(event) {
         announce(event.title, "", 760);
       } else if (!isSlash) {
         speak(hid, "heavy");
-      } else if (event.name === "l1" || event.name === "hl") {
+      } else {
         speak(hid, "light");
       }
     }
@@ -479,10 +500,84 @@ function hud() {
       prevHud.arc = arc;
     }
   }
+  const downed = b.down > 0 && b.hp > 0;
+  if (prevHud.downed !== downed) {
+    prevHud.downed = downed;
+    el.field.classList.toggle("downed", downed);
+  }
+  const hurtPulse = b.hitstun > 0 || downed;
+  if (prevHud.hurtPulse !== hurtPulse) {
+    prevHud.hurtPulse = hurtPulse;
+    el.vitals.classList.toggle("hurtPulse", hurtPulse);
+  }
+  const wakeRollHint = downed && b.down <= .24 && !b.dashWait;
+  if (prevHud.wakeRollHint !== wakeRollHint) {
+    prevHud.wakeRollHint = wakeRollHint;
+    el.btn.dash.classList.toggle("wakeHint", wakeRollHint);
+  }
   if (prevHud.keysHidden !== (b.ms >= 12000)) {
     prevHud.keysHidden = b.ms >= 12000;
     el.keys.classList.toggle("faded", prevHud.keysHidden);
   }
+}
+
+function openFinale(kind) {
+  look(false);
+  finaleSuspended = false;
+  finaleSkipFocused = false;
+  el.finale.className = kind;
+  el.finale.dataset.hero = b.heroId;
+  el.finale.hidden = false;
+  setText(el.finaleSkip, mobile.matches ? "タップで結果へ ›" : "クリック / Space・Enter で結果へ ›");
+  el.finaleSkip.disabled = !reduced.matches;
+  el.finaleSkip.classList.toggle("ready", reduced.matches);
+  if (kind === "victory") {
+    const isNewBest = !best || b.ms < best.at(-1);
+    setText(el.finaleKicker, "除夜の108本ノック　完全達成");
+    const w1 = document.createElement("span"), w2 = document.createElement("span");
+    w1.className = w2.className = "finaleWord";
+    w1.textContent = "百八煩悩";
+    w2.textContent = "浄化";
+    el.finaleHeading.replaceChildren(w1, w2);
+    setText(el.finaleSeal, "浄");
+    const timeEl = document.createElement("span");
+    timeEl.className = "finaleClock";
+    timeEl.textContent = clock(b.ms);
+    if (isNewBest) {
+      const bestEl = document.createElement("span");
+      bestEl.className = "finaleBest";
+      bestEl.textContent = "自己新記録";
+      el.finaleSub.replaceChildren(timeEl, bestEl);
+    } else {
+      el.finaleSub.replaceChildren(timeEl);
+    }
+  } else {
+    setText(el.finaleKicker, "煩悩に呑まれた");
+    const w1 = document.createElement("span");
+    w1.className = "finaleWord";
+    w1.textContent = "討伐失敗";
+    el.finaleHeading.replaceChildren(w1);
+    setText(el.finaleSeal, "無念");
+    setText(el.finaleSub, `撃破 ${b.kills.length} / ${GOAL}　―　残る煩悩 あと ${GOAL - b.kills.length} 体`);
+  }
+  if (reduced.matches) {
+    finaleSkipFocused = true;
+    el.finaleSkip.focus({ preventScroll: true });
+  }
+}
+
+function enableFinaleSkip() {
+  if (finaleSkipFocused) return;
+  finaleSkipFocused = true;
+  el.finaleSkip.disabled = false;
+  el.finaleSkip.classList.add("ready");
+  el.finaleSkip.focus({ preventScroll: true });
+}
+
+function skipFinale() {
+  if (!combat || (!victory && !defeat)) return;
+  if (!reduced.matches && Math.max(victory, defeat) < .42) return;
+  finish();
 }
 
 function frame(now) {
@@ -518,32 +613,78 @@ function frame(now) {
   if (b.cleared) {
     if (!victory) {
       setMusicScene("clear");
-      playBell(.7);
-      clearTimeout(voiceTimer);
-      const winner = b.heroId;
-      voiceTimer = setTimeout(() => { if (b?.cleared && b.heroId === winner) speak(winner, "win"); }, 520);
-      el.field.classList.add("cleared");
+      playBell(.92);
+      view.react({ type: "victoryBurst", heroId: b.heroId }, b);
+      openFinale("victory");
+      el.field.classList.add("cleared", "sunrise");
       clearTimeout(announcement);
       el.announce.textContent = "";
     }
     victory += dt;
-    if (victory >= 1.05 && el.field.classList.replace("cleared", "sunrise")) {
-      announce("百八煩悩　浄化", "major", 1650);
+    if (victory >= .42) {
+      enableFinaleSkip();
+      if (!finaleCuePlayed) { finaleCuePlayed = true; cue("clear"); }
     }
+    if (!finaleVoicePlayed && victory >= .92) {
+      finaleVoicePlayed = true;
+      speak(b.heroId, "win");
+    }
+  } else if (!b.hp) {
+    if (!defeat) {
+      setMusicScene("defeat");
+      finaleCuePlayed = true;
+      cue("fail");
+      view.react({ type: "defeatBurst", heroId: b.heroId }, b);
+      openFinale("defeat");
+      el.field.classList.add("defeated");
+      clearTimeout(announcement);
+      el.announce.textContent = "";
+    }
+    defeat += dt;
+    if (!finaleVoicePlayed && defeat >= .34) {
+      finaleVoicePlayed = true;
+      speak(b.heroId, "defeat");
+    }
+    if (defeat >= .42) enableFinaleSkip();
+    // Advance dramatic slow-motion knockback & ground collapse without ticking the battle clock.
+    const slowDt = dt * (defeat < .72 ? .30 : .65);
+    b.elapsed += slowDt;
+    if (b.recoil > 0) {
+      const step = Math.min(slowDt, b.recoil);
+      const dur = b.recoilDur || .42;
+      const dist = b.knockDist || 2.6;
+      const push = dist * ((b.recoil / dur) ** 2 - ((b.recoil - step) / dur) ** 2);
+      b.x += Math.sin(b.away) * push;
+      b.z += Math.cos(b.away) * push;
+      const r = Math.hypot(b.x, b.z);
+      if (r > 14) { b.x *= 14 / r; b.z *= 14 / r; }
+      b.recoil -= step;
+    }
+    const wasAir = b.y > 0;
+    b.vy -= 24 * slowDt;
+    b.y = Math.max(0, b.y + b.vy * slowDt);
+    if (!b.y && wasAir) {
+      b.vy = 0;
+      view.react({ type: "slam", x: b.x, z: b.z, heroId: b.heroId }, b);
+      cue("land");
+    }
+    if (b.down > 0) b.down = Math.max(.001, b.down - slowDt);
   }
   followCrowd(b, dt);
-  view.frame(b, dt, camera.yaw, camera.pitch, victory);
+  view.frame(b, dt, camera.yaw, camera.pitch, victory, null, defeat);
   const cdHidden = b.ms >= 250;
   if (prevHud.cdHidden !== cdHidden) {
     prevHud.cdHidden = cdHidden;
     el.countdown.hidden = cdHidden;
   }
   hud();
-  if (!b.hp || victory >= 2.3) finish();
+  const winLimit = reduced.matches ? 1.3 : 3.2;
+  const loseLimit = reduced.matches ? 1.2 : 3.0;
+  if (victory >= winLimit || defeat >= loseLimit) finish();
 }
 
 function battleMusic() {
-  return victory ? "clear" : b.move?.name === "ult" && b.move.age < b.move.windup ? "ult" : "battle";
+  return victory ? "clear" : defeat ? "defeat" : b.move?.name === "ult" && b.move.age < b.move.windup ? "ult" : "battle";
 }
 
 function resume(capture = true) {
@@ -571,17 +712,44 @@ function pause() {
     return;
   }
   if (!combat) return;
-  clearTimeout(voiceTimer);
+  if (victory > 0 || defeat > 0) {
+    skipFinale();
+    return;
+  }
   stopVoice();
   stop();
   setMusicScene(document.hidden ? "hidden" : "pause");
   openDialog(el.paused);
 }
+function suspendBackground() {
+  if (combat && (victory > 0 || defeat > 0)) {
+    // Environmental focus loss / tab hide pauses the finale clock & audio instead of skipping it;
+    // elapsed-time triggers resume cleanly without losing voice/fanfare cues.
+    stopVoice();
+    stopFinaleSfx();
+    stop();
+    finaleSuspended = true;
+    return;
+  }
+  pause();
+}
+function resumeFinaleIfSuspended() {
+  if (!finaleSuspended || document.hidden || !b || el.result.open) return;
+  if (victory > 0 || defeat > 0) {
+    finaleSuspended = false;
+    resume(false);
+  }
+}
 function home() {
   clearTimeout(resultTimer);
-  clearTimeout(voiceTimer);
   stopVoice();
+  stopFinaleSfx();
   stop();
+  finaleSuspended = false;
+  finaleSkipFocused = false;
+  el.finale.hidden = true;
+  el.finale.className = "";
+  el.finaleSkip.disabled = true;
   el.field.hidden = el.stop.hidden = true;
   el.title.hidden = el.title.inert = false;
   el.title.classList.remove("leaving", "pressed");
@@ -590,8 +758,8 @@ function home() {
   el.play.focus({ preventScroll: true });
 }
 function prepareBattle() {
-  clearTimeout(voiceTimer);
   stopVoice();
+  stopFinaleSfx();
   b = new Battle(selectedHero);
   el.field.dataset.hero = b.heroId;
   el.keys.classList.remove("faded");
@@ -601,14 +769,25 @@ function prepareBattle() {
   setText(el.artNames.heal, b.hero.arts.heal.title);
   setText(el.artNames.ult, b.hero.arts.ult.title);
   victory = 0;
+  defeat = 0;
+  finaleCuePlayed = false;
+  finaleVoicePlayed = false;
+  finaleSuspended = false;
+  finaleSkipFocused = false;
   countdown = 2.4;
   prevHud = {};
   el.duel.hidden = true;
   el.countdown.hidden = true;
   el.combo.hidden = true;
+  el.finale.hidden = true;
+  el.finale.className = "";
+  el.finaleSkip.disabled = true;
+  el.finaleSkip.classList.remove("ready");
   for (const node of el.ticker) node.hidden = true;
   for (const timer of timers) clearTimeout(timer);
-  el.field.classList.remove("cleared", "sunrise", "ringing", "casting");
+  el.field.classList.remove("cleared", "sunrise", "defeated", "downed", "ringing", "casting");
+  el.vitals.classList.remove("hurtPulse");
+  el.btn.dash.classList.remove("wakeHint");
   lesson = {};
   try {
     if (localStorage.getItem("joya.tutorial.v3")) lesson = null;
@@ -705,12 +884,18 @@ function showTime() {
   el.stamp.hidden = !b.cleared || !!best && b.ms >= best.at(-1);
   el.stamp.style.animationDelay = (reduced.matches ? 0 : delay) + "ms";
   clearTimeout(resultTimer);
-  if (b.cleared) resultTimer = setTimeout(() => cue("clear"), delay);
+  if (b.cleared && !finaleCuePlayed) resultTimer = setTimeout(() => { finaleCuePlayed = true; cue("clear"); }, delay);
 }
 
 function finish() {
+  if (el.result.open) return;
   stop();
-  if (!b.cleared) { setMusicScene("pause"); cue("fail"); }
+  el.finale.hidden = true;
+  el.finale.className = "";
+  if (!b.cleared) {
+    setMusicScene("defeat");
+    if (!finaleCuePlayed) { finaleCuePlayed = true; cue("fail"); }
+  }
   const score = b.stats.score.toLocaleString();
   setText(el.resultTitle, b.cleared ? "百八煩悩　浄化" : "討伐失敗");
   el.resultHero.dataset.hero = b.heroId;
@@ -720,7 +905,9 @@ function finish() {
   setText(el.best, b.stats.best);
   showTime();
   el.field.classList.toggle("cleared", b.cleared);
+  el.field.classList.toggle("defeated", !b.cleared);
   el.result.classList.toggle("clear", b.cleared);
+  el.result.classList.toggle("defeat", !b.cleared);
   const damage = b.hitsTaken ? `被弾 ${b.hitsTaken}回` : "無傷";
   setText(el.condition, damage);
   setText(el.personal, "");
@@ -745,7 +932,25 @@ function finish() {
   openDialog(el.result);
 }
 
-const look = bindInput(() => combat, pause);
+const look = bindInput(() => combat && !victory && !defeat, pause);
+el.finale.onclick = skipFinale;
+el.finaleSkip.onclick = e => { e.stopPropagation(); skipFinale(); };
+el.finaleSkip.addEventListener("keydown", e => {
+  // Prevent native button activation via held-down Enter/NumpadEnter/Space repeats or modified chords.
+  if (e.repeat || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) {
+    if (e.code === "Space" || e.key === "Enter") e.preventDefault();
+  }
+});
+window.addEventListener("keydown", e => {
+  if (!combat || (!victory && !defeat)) return;
+  if (e.code !== "Space" && e.key !== "Enter" && e.code !== "Escape") return;
+  if (e.repeat || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) {
+    if (document.activeElement === el.finaleSkip) e.preventDefault();
+    return;
+  }
+  e.preventDefault();
+  skipFinale();
+});
 el.stop.onclick = pause;
 el.resume.onclick = () => closeDialog(el.paused, resume);
 el.play.onclick = start;
@@ -759,18 +964,23 @@ $("#audioSettingsBtn").onclick = () => {
 for (const node of document.querySelectorAll("[data-home]")) node.onclick = () => closeDialog(node.closest("dialog"), home);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
-    pause();
+    suspendBackground();
     setMusicScene("hidden");
-  } else setMusicScene(starting ? "battle" : !el.title.hidden ? "title" : el.result.open && b.cleared ? "clear" : "pause");
+  } else if (finaleSuspended) {
+    resumeFinaleIfSuspended();
+  } else {
+    setMusicScene(starting ? "battle" : !el.title.hidden ? "title" : el.result.open ? (b?.cleared ? "clear" : "defeat") : (victory > 0 ? "clear" : defeat > 0 ? "defeat" : "pause"));
+  }
 });
-window.addEventListener("blur", pause);
+window.addEventListener("blur", suspendBackground);
+window.addEventListener("focus", resumeFinaleIfSuspended);
 window.addEventListener("resize", () => {
   if (!view) return;
   if (lesson && !el.lesson.hidden) setText(el.lesson, mobile.matches ? "攻撃はスティックを倒した方向へ出る！" : "左クリック＝弱、右クリック＝強。攻撃は向いている方向へ出る！");
   if (!el.title.hidden) { view.resize(); return; }
   if (!b || starting) return;
   view.resize();
-  if (!combat) view.frame(b, 0, camera.yaw, camera.pitch, victory);
+  if (!combat) view.frame(b, 0, camera.yaw, camera.pitch, victory, null, defeat);
 });
 
 // Start decoding the preloaded strike before the first graphics work.

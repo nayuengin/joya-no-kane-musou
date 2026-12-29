@@ -39,6 +39,7 @@ const scenes = {
   pause: { hz: 420, gain: .35, seconds: .18 },
   ult: { hz: 1400, gain: .6, seconds: .12 },
   clear: { hz: 900, gain: .3, seconds: .4 },
+  defeat: { hz: 240, gain: .22, seconds: .45 },
   hidden: null,
 };
 

@@ -145,6 +145,23 @@
       </div>
     </div>
     <div id="cutin" hidden aria-hidden="true"><div><svg><use href="/ornament.svg#brush2"/></svg>奥義<b></b></div></div>
+    <div id="finale" hidden role="region" aria-live="polite" aria-label="決着演出">
+      <div class="finaleVeil" aria-hidden="true"></div>
+      <div class="finaleBurst" aria-hidden="true"></div>
+      <div class="finaleSlash" aria-hidden="true">
+        <svg><use href="/ornament.svg#brush1"/></svg>
+        <svg><use href="/ornament.svg#brush2"/></svg>
+      </div>
+      <div class="finaleCard">
+        <p class="finaleKicker" id="finaleKicker"></p>
+        <div class="finaleTitleRow">
+          <h2 class="finaleHeading" id="finaleHeading"></h2>
+          <span class="finaleSeal" id="finaleSeal" aria-hidden="true">浄</span>
+        </div>
+        <div class="finaleSub" id="finaleSub"></div>
+      </div>
+      <button type="button" class="finaleSkip plate" id="finaleSkip" disabled>クリック / Space・Enter で結果へ ›</button>
+    </div>
   </section>
 </main>
 <dialog id="info">
@@ -158,6 +175,7 @@
   </div>
   <section id="helpKeys" role="tabpanel" aria-labelledby="tabKeys">
     <p>4人から1人を選び、<wbr>鐘を108体倒すまでの<wbr>タイムを競います。</p>
+    <div class="keyCols" aria-hidden="true"><span>PC操作</span><span>タッチ・補足</span></div>
     <dl>
       <dt><kbd>WASD</kbd> → 移動</dt><dd>左スティック</dd>
       <dt><kbd>マウス</kbd> → 視点</dt><dd>画面をドラッグ</dd>
@@ -241,7 +259,7 @@
 <dialog id="result">
   <header><h2>戦績</h2><span id="firstClear" hidden>初クリア！</span></header>
   <div class="resultMeta"><span id="resultHero" class="heroTag" data-hero="kitsune">白狐</span></div>
-  <div class="final"><b id="time"></b><strong id="stamp" hidden>自己<br>新</strong></div>
+  <div class="final"><b id="time"></b><strong id="stamp" hidden>自己新</strong></div>
   <p class="performance"><strong id="condition"></strong><span id="personal"></span></p>
   <p id="estimate" role="status"></p>
   <div class="summary"><span>撃破<b id="count"></b></span><span>最大連撃<b id="best"></b></span><span>得点<b id="total"></b></span></div>

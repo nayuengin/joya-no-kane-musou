@@ -526,14 +526,19 @@ test("the opening is safe for five seconds and replacements follow the number le
   assert.ok(b.kills.length > 0 && b.enemies.length >= crowd);
 });
 
-test("a charge travels the warned length, then leaves a counter window", () => {
+test("a charge travels the warned length, pushes the player back substantially, and leaves a counter window", () => {
   const b = duel("line", -6);
   advance(b, .1);
   const e = b.enemies[0], cast = e.cast;
-  advance(b, cast.remaining + .16);
+  advance(b, cast.remaining + .30);
   assert.ok(Math.abs(e.z - (cast.z + cast.radius)) < .01);
   assert.ok(e.wait > 0 && !e.cast);
-  assert.ok(Math.abs(b.z - .4) < .06 && b.hp === 85);
+  assert.ok(Math.abs(b.z - 1.35) < .08 && b.hp === 85, `expected ~1.35m knockback, got z=${b.z.toFixed(2)}`);
+  assert.equal(b.hitstun, 0, "hitstun must expire before counter window");
+  assert.equal(b.recoil, 0, "recoil must finish before counter window");
+  // Verify player can actually counterattack during enemy wait recovery
+  tap(b, { light: true }, .05);
+  assert.ok(b.move && b.move.name === "l1", "player must be able to counterattack during enemy recovery");
 });
 
 test("only one unseen bell can begin an attack at a time", () => {
@@ -726,4 +731,152 @@ test("an ultimate wave cannot hit the same bell twice across a guard change", ()
     assert.equal(hits.length, 1, id);
     assert.ok(b.enemies[0].exposed);
   }
+});
+
+test("normal hit interrupts non-art attack, applies hitstun and knockback, and grants brief invincibility", () => {
+  // Spawn bell behind the hero (+Z when facing -Z) so l1 does not cancel the bell's cast.
+  const b = duel("circle", 1, "kitsune");
+  b.enemies[0].hp = 500;
+  advance(b, .78);
+  tap(b, { light: true }, .02);
+  assert.equal(b.move?.name, "l1");
+  advance(b, .12); // circle hits from behind
+  assert.equal(b.hitsTaken, 1);
+  assert.equal(b.move, null, "normal hit must interrupt active non-art swing");
+  assert.ok(b.hitstun > 0.10, `expected hitstun, got ${b.hitstun}`);
+  assert.ok(b.down === 0, "light circle hit should stagger without full knockdown");
+  // Attack pressed immediately during hitstun must not execute while stunned
+  const zBefore = b.z;
+  tap(b, { light: true }, .05);
+  assert.equal(b.move, null, "player cannot attack during hitstun");
+  advance(b, .28);
+  assert.ok(zBefore - b.z > 0.7, `player must be knocked back away from bell (+Z -> -Z), moved ${(zBefore - b.z).toFixed(2)}m`);
+  assert.ok(b.invincible > 0, "invincibility must protect immediately after hitstun");
+});
+
+test("heavy bell or donut hit causes full knockdown with launch knockback, action lock, anti-pileup i-frames, and wake-up roll", () => {
+  // 1. Elite heavy hit causes deep knockdown + big knockback + invincibility through wake-up + grace
+  const b = new Battle("kitsune");
+  b.enemies.length = 0;
+  b.castWait = 0;
+  b.serial = 35;
+  b.spawn(0, -4.2, "donut", true); // elite bell (36 dmg), player at 0 is cleanly inside donut ring (2.4..8m)
+  b.enemies[0].wait = 0;
+  advance(b, .05);
+  const cast = b.enemies[0].cast;
+  assert.ok(cast, "elite must start telegraph");
+  // Ensure player stays inside cast
+  b.x = 0; b.z = 0;
+  advance(b, cast.remaining + .02);
+  const hurtEv = b.events.find(e => e.type === "hurt");
+  assert.ok(hurtEv?.knockdown, "elite bell hit must emit knockdown hurt event");
+  assert.ok(b.down >= 0.75, `elite knockdown must last >=0.75s, got ${b.down}`);
+  assert.ok(b.invincible >= b.down + 0.5, "invincibility must cover entire knockdown + wake-up grace");
+  assert.equal(b.knockdowns, 1);
+
+  // During airborne launch & grounded down, player is pushed far back and cannot attack
+  const startZ = b.z;
+  advance(b, .12, { light: true, x: 1 });
+  assert.equal(b.move, null, "cannot attack while knocked down");
+  assert.ok(b.y > 0.1, "heavy hit should briefly launch hero off the ground");
+  advance(b, .28, { light: true, heavy: true });
+  assert.equal(b.move, null, "still locked while grounded down");
+  assert.ok(b.z - startZ >= 1.8, `heavy knockback must displace >=1.8m, got ${(b.z - startZ).toFixed(2)}m`);
+
+  // Enemy pursuit restriction: another bell cannot start a fresh telegraph while player is deep in knockdown
+  b.spawn(0, b.z - 1.2, "circle", false);
+  b.castWait = 0;
+  advance(b, .12);
+  assert.equal(b.enemies.at(-1).cast, null, "enemies must not start new telegraphs on top of a downed player");
+
+  // Wake-up roll cancel in final 0.24s of down respects all 4 directional inputs (Codex HIGH-01)
+  for (const [label, inp, expectedFacing, dxSign, dzSign] of [
+    ["right", { x: 1, z: 0 }, Math.PI / 2, 1, 0],
+    ["left", { x: -1, z: 0 }, -Math.PI / 2, -1, 0],
+    ["back", { x: 0, z: 1 }, 0, 0, 1],
+    ["neutral", {}, Math.PI, 0, -1],
+  ]) {
+    const bw = new Battle("kitsune");
+    bw.enemies.length = 0;
+    bw.facing = Math.PI;
+    bw.x = 0; bw.z = 0;
+    bw.down = 0.18; bw.downDur = 0.82; bw.kneel = true; bw.dashWait = 0;
+    tap(bw, { dash: true, ...inp }, .12);
+    assert.equal(bw.down, 0, `${label}: wake-up roll must cancel remaining get-up`);
+    assert.ok(bw.sprint > 0 && bw.invincible > 0.3, `${label}: wake-up roll grants sprint + i-frames`);
+    assert.ok(Math.abs(Math.atan2(Math.sin(bw.facing - expectedFacing), Math.cos(bw.facing - expectedFacing))) < .05,
+      `${label}: expected facing ${expectedFacing.toFixed(2)}, got ${bw.facing.toFixed(2)}`);
+    if (dxSign) assert.ok(bw.x * dxSign > .5, `${label}: expected x displacement sign ${dxSign}, got ${bw.x.toFixed(2)}`);
+    if (dzSign) assert.ok(bw.z * dzSign > .5, `${label}: expected z displacement sign ${dzSign}, got ${bw.z.toFixed(2)}`);
+    assert.ok(bw.events.some(e => e.type === "wakeup" && e.roll), `${label}: must emit wakeup roll event`);
+  }
+
+  // Simultaneous fatal hits in the same frame only apply once (Codex MEDIUM-02)
+  const bf = new Battle("kitsune");
+  bf.enemies.length = 0;
+  bf.hp = 10;
+  bf.spawn(0, -1, "circle", false);
+  bf.spawn(0, 1, "circle", false);
+  for (const e of bf.enemies) {
+    e.drop = 0; e.wait = 0;
+    e.cast = { kind: "circle", x: e.x, z: e.z, radius: 4, angle: 0, remaining: .005, total: .5, damage: 20, heavy: false };
+  }
+  bf.update(1 / 120, {});
+  assert.equal(bf.hp, 0);
+  assert.equal(bf.hitsTaken, 1, "simultaneous same-frame fatal hits must only register once");
+  assert.equal(bf.events.filter(e => e.type === "hurt").length, 1, "must emit exactly one fatal hurt event");
+
+  // Consecutive boss recovery guarantees wake-up + dodge window AND downResist prevents ragdoll chain (Codex LOW-02)
+  const bb = new Battle("miko");
+  bb.enemies.length = 0;
+  bb.castWait = 0;
+  bb.serial = 35;
+  bb.spawn(0, -4.2, "donut", true);
+  bb.enemies[0].wait = 0;
+  advance(bb, .05);
+  const c1 = bb.enemies[0].cast;
+  bb.x = 0; bb.z = 0;
+  advance(bb, c1.remaining + .02);
+  assert.ok(bb.down >= 0.75);
+  assert.ok(bb.enemies[0].wait >= bb.down + 0.55, "boss recovery wait must outlast player knockdown + wake-up window");
+  // Re-hit by heavy bell after invincibility ends while downResist is still active downgrades to heavy stagger (no ragdoll loop)
+  bb.hp = bb.maxHp;
+  bb.down = 0; bb.y = 0; bb.vy = 0; bb.freeze = 0; bb.invincible = 0;
+  assert.ok(bb.downResist > 0, "downResist must still be active right after wake-up");
+  bb.enemies[0].cast = { kind: "circle", x: bb.x, z: bb.z - 1, radius: 4, angle: 0, remaining: .005, total: .5, damage: 36, heavy: true };
+  bb.enemies[0].wait = 0; bb.enemies[0].impact = null;
+  bb.update(1 / 120, {});
+  assert.equal(bb.down, 0, "re-hit during downResist must downgrade to heavy stagger instead of consecutive knockdown");
+  assert.ok(bb.hitstun >= .20, "downgraded heavy hit must still inflict heavy stagger");
+  // Once downResist expires, heavy bell knocks down again
+  bb.hp = bb.maxHp; bb.y = 0; bb.vy = 0; bb.freeze = 0; bb.invincible = 0; bb.downResist = 0; bb.hitstun = 0;
+  bb.enemies[0].cast = { kind: "circle", x: bb.x, z: bb.z - 1, radius: 4, angle: 0, remaining: .005, total: .5, damage: 36, heavy: true };
+  bb.enemies[0].wait = 0; bb.enemies[0].impact = null;
+  bb.update(1 / 120, {});
+  assert.ok(bb.down >= 0.75, "heavy bell knocks down again once downResist expires");
+
+  // 2. Donut bell (22 dmg) also triggers knockdown on non-armored hero
+  const bd = duel("donut", -4, "kitsune");
+  advance(bd, .24);
+  const dc = bd.enemies[0].cast;
+  advance(bd, dc.remaining + .02);
+  assert.ok(bd.down >= 0.65, `donut hit (22 dmg) must trigger knockdown, got down=${bd.down}`);
+  assert.ok(bd.invincible > bd.down + 0.4);
+});
+
+test("Oni super armor resists knockdown from heavy bell while mitigating damage", () => {
+  const b = new Battle("oni");
+  b.enemies.length = 0;
+  b.castWait = 0;
+  b.serial = 35;
+  b.spawn(0, -4.8, "donut", true); // inside donut ring even after h1 lunge
+  advance(b, .05);
+  const cast = b.enemies[0].cast;
+  assert.ok(cast, "elite bell must start casting");
+  advance(b, Math.max(0, cast.remaining - .15));
+  tap(b, { heavy: true }, .22);
+  assert.equal(b.hitsTaken, 1);
+  assert.equal(b.down, 0, "Oni super armor must prevent knockdown even from heavy bell");
+  assert.equal(b.hitstun, 0, "Oni super armor must prevent hitstun");
+  assert.ok(b.hp > 140 - 36, "super armor must mitigate elite bell damage");
 });

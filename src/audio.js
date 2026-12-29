@@ -1,5 +1,5 @@
 import { clips } from "./sounds.js";
-import { shouldSpeak, voiceClipKey, voiceClips, voicePolicy } from "./voices.js";
+import { baseVoiceKind, pickVoiceKind, shouldSpeak, voiceClipKey, voiceClips, voicePolicy } from "./voices.js";
 import { gains, loadSettings, sceneParams } from "./audioSettings.js";
 
 const music = new Audio();
@@ -11,13 +11,15 @@ music.volume = 1;
 export let settings = loadSettings();
 let ac, masterGain, musicGain, sfxGain, lowpass, duckGain;
 let scene = "title", bank, bell, voiceBank, loading, loadingBell, loadingVoice;
-let activeVoice = null, pendingVoice = null, voiceGen = 0, voiceRetryAfter = 0;
-const last = new Map(), lastVoice = new Map();
+let activeVoice = null, pendingVoice = null, voiceGen = 0, voiceRetryAfter = 0, lastKiaiAt = -10;
+const last = new Map(), lastVoice = new Map(), lastVariant = new Map(), finaleSfx = new Set();
+const FINALE_CUES = new Set(["clear", "fail", "bossOut", "miniOut", "knockdown", "land"]);
 if (typeof addEventListener === "function") addEventListener("online", () => { voiceRetryAfter = 0; });
 const levels = {
-  chip: .08, land: .1, step: .14, jump: .18, warning: .16, strike: .2,
-  select: .22, confirm: .29, small: .18, medium: .2, large: .22,
-  alarm: .44, perfect: .48, bossIn: .54, bossOut: .52, clear: .52,
+  chip: .16, land: .28, step: .24, jump: .22, warning: .26, strike: .40,
+  select: .28, confirm: .34, small: .34, medium: .42, large: .52,
+  hurt: .46, armor: .44, knockdown: .62, wakeup: .28, quake: .56,
+  alarm: .50, perfect: .54, bossIn: .66, bossOut: .66, clear: .68, fail: .64,
 };
 
 async function decode(url) {
@@ -26,7 +28,7 @@ async function decode(url) {
   return new OfflineAudioContext(1, 1, 48000).decodeAudioData(await response.arrayBuffer());
 }
 
-const voiceTtl = kind => kind === "select" || kind === "win" ? 2500 : 350;
+const voiceTtl = kind => kind === "select" || kind === "win" || kind === "defeat" ? 2500 : 350;
 
 export function preloadAudio(force = false) {
   loadingBell ??= decode("/bell.mp3").then(buffer => { bell = buffer; })
@@ -128,13 +130,34 @@ export function unlockAudio() {
   } catch (e) { console.warn("Audio unavailable", e.name); return false; }
 }
 
-function sound(buffer, level, step, start, duration) {
+function sound(buffer, level, step, start, duration, tracked = false) {
   const source = ac.createBufferSource(), gain = ac.createGain();
   source.buffer = buffer;
   source.playbackRate.value = 1 + step * .025;
   gain.gain.value = level;
   source.connect(gain).connect(sfxGain);
   source.start(ac.currentTime, start, duration);
+  if (tracked) {
+    const item = { source, gain };
+    finaleSfx.add(item);
+    source.onended = () => { finaleSfx.delete(item); };
+  }
+}
+
+export function stopFinaleSfx(immediate = false) {
+  if (!finaleSfx.size) return;
+  for (const item of finaleSfx) {
+    try {
+      if (!immediate && ac && ac.state === "running") {
+        const now = ac.currentTime;
+        item.gain.gain.cancelScheduledValues(now);
+        item.gain.gain.setValueAtTime(item.gain.gain.value, now);
+        item.gain.gain.linearRampToValueAtTime(0, now + .04);
+        item.source.stop(now + .045);
+      } else item.source.stop();
+    } catch {}
+  }
+  finaleSfx.clear();
 }
 
 export function playBell(gain) {
@@ -145,7 +168,7 @@ export function playBell(gain) {
     loadingBell.then(() => { if (bell && scene === pendingScene) playBell(gain); });
     return;
   }
-  sound(bell, gain, 0, 0, bell.duration);
+  sound(bell, gain, 0, 0, bell.duration, scene === "clear");
 }
 
 export function cue(kind, step = 0, gainMul = 1) {
@@ -161,10 +184,12 @@ export function cue(kind, step = 0, gainMul = 1) {
   const now = ac.currentTime;
   const hit = kind === "small" || kind === "medium" || kind === "large";
   const group = hit ? "bell" : kind;
-  if (kind !== "chip" && now - (last.get(group) ?? -1) < (hit || levels[kind] < .21 ? .115 : .045)) return;
+  if (kind !== "chip" && now - (last.get(group) ?? -1) < (hit || (levels[kind] ?? .36) < .24 ? .115 : .045)) return;
   last.set(group, now);
-  const [start, length] = clips[kind];
-  sound(bank, (levels[kind] ?? .36) * .88 * gainMul, step, start / 1000, length / 1000);
+  const clip = clips[kind];
+  if (!clip) return;
+  const [start, length] = clip;
+  sound(bank, (levels[kind] ?? .38) * .88 * gainMul, step, start / 1000, length / 1000, FINALE_CUES.has(kind));
 }
 
 export function stopVoice(immediate = false) {
@@ -186,7 +211,10 @@ export function stopVoice(immediate = false) {
 
 export function speak(heroId, kind, gainMul = 1) {
   if (!masterGain || !ac || ac.state !== "running" || settings.muted || !settings.sfxOn || document.hidden) return;
-  const key = voiceClipKey(heroId, kind), span = voiceClips[key];
+  const base = baseVoiceKind(kind);
+  const vKey = heroId + ":" + base;
+  const chosenKind = base === kind ? pickVoiceKind(kind, lastVariant.get(vKey)) : kind;
+  const key = voiceClipKey(heroId, chosenKind), span = voiceClips[key];
   if (!span) return;
   if (!voiceBank) {
     const nowMs = performance.now();
@@ -194,19 +222,22 @@ export function speak(heroId, kind, gainMul = 1) {
       pendingVoice = null;
     }
     if (loadingVoice || nowMs >= voiceRetryAfter) {
-      const policy = voicePolicy(kind);
-      if (!pendingVoice || kind === "select" || policy.priority >= voicePolicy(pendingVoice.kind).priority) {
-        pendingVoice = { heroId, kind, gainMul, scene, time: nowMs, gen: voiceGen };
+      const policy = voicePolicy(base);
+      if (!pendingVoice || base === "select" || policy.priority >= voicePolicy(pendingVoice.kind).priority) {
+        pendingVoice = { heroId, kind: base, gainMul, scene, time: nowMs, gen: voiceGen };
       }
       preloadAudio();
     }
     return;
   }
   const now = ac.currentTime;
-  if (!shouldSpeak(kind, now, activeVoice, lastVoice.get(kind) ?? -10)) return;
+  const cdKey = base === "select" ? vKey : base;
+  if (!shouldSpeak(base, now, activeVoice, lastVoice.get(cdKey) ?? -10, lastKiaiAt)) return;
   stopVoice();
-  lastVoice.set(kind, now);
-  const policy = voicePolicy(kind);
+  lastVoice.set(cdKey, now);
+  if (base === "light" || base === "heavy" || base === "finisher") lastKiaiAt = now;
+  lastVariant.set(vKey, chosenKind);
+  const policy = voicePolicy(base);
   const [start, length] = span;
   const source = ac.createBufferSource(), gain = ac.createGain();
   source.buffer = voiceBank;

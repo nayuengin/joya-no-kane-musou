@@ -301,33 +301,45 @@ export async function stage(scene, glow, courtyardTex, mistTex, skies, nextFrame
 
   const air = titleAir(scene);
   const morning = new T.Color(0xffb789);
+  const gloomFog = new T.Color(0x160912);
   const ray = new T.Vector3(), delta = new T.Vector3();
 
   fireBatch.instanceColor.setUsage(T.DynamicDrawUsage);
-  const update = (dt, cam, finale, slow, hero, falling, lastBell, reduced, frustum, title, rig) => {
+  const update = (dt, cam, finale, slow, hero, falling, lastBell, reduced, frustum, title, rig, defeat = 0) => {
     if (reduced) dt = 0;
     air(dt, cam, reduced ? null : title, rig);
     snow.visible = !reduced;
     sky.rotation.y = -.31 + (title ? title.dx * 40 * Math.tan(cam.fov * Math.PI / 360) / cam.view.height : 0);
     sky.position.copy(cam.position);
     mist.rotation.z += dt * .008;
-    washed.value = slow ? .81 : 0;
-    const dawn = T.MathUtils.smoothstep(finale, .33, 1.42);
-    spread.value = lastBell && dawn < 1 ? Math.max(0, finale - .27) * 2 : 0;
+    const gloom = defeat > 0 ? (reduced ? .88 : T.MathUtils.smoothstep(defeat, 0, .85)) : 0;
+    washed.value = slow ? .81 : gloom * .88;
+    const dawn = reduced ? (finale > 0 ? 1 : 0) : T.MathUtils.smoothstep(finale, .22, 1.35);
+    spread.value = !reduced && lastBell && dawn < 1 ? Math.max(0, finale - .22) * 2.3 : 0;
     if (spread.value) source.value.set(lastBell.x, 1.2, lastBell.z).applyMatrix4(cam.matrixWorldInverse).normalize();
-    sunrise.value = dawn;
+    sunrise.value = dawn * 1.15;
     if (dawn) {
       // Only the sky above the painted ridge receives the glow.
       const portrait = cam.aspect < .87;
-      sky.position.y -= dawn * (portrait ? 22 : 12);
-      dawnCenter.value.set(portrait ? -.28 : cam.aspect > 2 ? .405 : .36, (portrait ? .202 : .343) * dawn);
+      if (!reduced) sky.position.y -= dawn * (portrait ? 20 : 11);
+      dawnCenter.value.set(portrait ? 0 : .08, (portrait ? .24 : .34) * dawn);
     }
-    scene.fog.color.set(0x829ddd).lerp(morning, dawn);
-    for (const half of sky.children) half.material.color.setRGB(1 + dawn * .64, 1 - dawn * .14, 1 - dawn * .24);
-    light.color.setRGB(1 + dawn * .65, .9 - dawn * .08, .81 - dawn * .21);
-    snowTime.value += dt;
+    scene.fog.color.set(0x829ddd).lerp(morning, dawn).lerp(gloomFog, gloom * .88);
+    for (const half of sky.children) {
+      half.material.color.setRGB(
+        (1 + dawn * .72) * (1 - gloom * .42),
+        (1 - dawn * .12) * (1 - gloom * .62),
+        (1 - dawn * .22) * (1 - gloom * .55),
+      );
+    }
+    light.color.setRGB(
+      (1 + dawn * .72) * (1 - gloom * .38),
+      (.9 - dawn * .06) * (1 - gloom * .62),
+      (.81 - dawn * .18) * (1 - gloom * .54),
+    );
+    snowTime.value += dt * (1 - gloom * .55);
     snow.rotation.y += dt * .014;
-    fireMat.opacity = falling ? .08 / .72 : 1;
+    fireMat.opacity = falling ? .08 / .72 : Math.max(.22, 1 - gloom * .72);
     const t = snowTime.value;
 
     const length = ray.subVectors(hero, cam.position).setY(0).length();

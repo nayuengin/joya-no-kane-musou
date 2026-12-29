@@ -55,7 +55,8 @@ export class Battle {
   enemies = []; shots = []; kills = []; events = [];
   stats = summarize([]);
   serial = 0; next = 1000; wave = 1; castWait = 4.15;
-  recoil = 0; enemyTime = 0; echo = null;
+  recoil = 0; recoilDur = .24; knockDist = .4; hitstun = 0; down = 0; downDur = 0; downResist = 0; knockdowns = 0;
+  enemyTime = 0; echo = null;
   aim = Math.PI; aiming = false; target = null; danger = Infinity;
 
   constructor(selectedHero = DEFAULT_HERO) {
@@ -327,6 +328,44 @@ export class Battle {
   }
 
   tryConsumeBuffer(input, amount, direction) {
+    // Action lock during hitstun or knockdown, with an active wake-up roll option during the final 0.24s of get-up.
+    if (this.down > 0) {
+      if (this.down <= .24 && this.dashBuffer > 0 && !this.dashWait) {
+        this.dashBuffer = 0;
+        this.down = 0;
+        this.downDur = 0;
+        this.kneel = false;
+        this.recoil = 0;
+        // Read raw directional input directly since regular movement is locked while downed.
+        const rx = input.x || 0, rz = input.z || 0;
+        if (rx || rz) this.facing = Math.atan2(rx, rz);
+        this.invincible = Math.max(this.invincible, .55);
+        this.sprint = .2;
+        this.dashWait = this.hero.dashWait;
+        this.events.push({ type: "wakeup", roll: true, heroId: this.heroId });
+        this.events.push({ type: "dash", heroId: this.heroId });
+        return true;
+      }
+      return false;
+    }
+    if (this.hitstun > 0) {
+      // Allow emergency high-gauge Arts (beam/heal/ult) to reverse out of light hitstun, never basic swings.
+      const queued = this.attackQueue[0];
+      if (queued && (queued.kind === "L" || queued.kind === "H")) {
+        const route = this.comboTimer > 0 ? this.comboRoute : "";
+        const preview = resolveCombo(this.hero, route, queued.kind, this.energy);
+        if (preview?.isArt) {
+          this.attackQueue.shift();
+          this.hitstun = 0;
+          this.recoil = 0;
+          this.facing = queued.aim ?? direction;
+          this.triggerCombo(queued.kind);
+          return true;
+        }
+      }
+      return false;
+    }
+
     // Dodge lives in its own buffer so a cooldown-blocked dash never blocks or discards attacks.
     if (this.dashBuffer > 0 && !this.dashWait && !this.move?.cost) {
       this.dashBuffer = 0;
@@ -412,30 +451,37 @@ export class Battle {
       this.attackQueue[0].ttl -= dt;
       if (this.attackQueue[0].ttl <= 0) this.attackQueue.shift();
     }
-    for (const key of ["invincible", "cooldown", "sprint", "dashWait", "dashBuffer", "jumpBuffer", "chain", "castWait", "boost", "brace", "comboTimer", "lastMoveTimer"]) {
+    const wasDown = this.down > 0;
+    for (const key of ["invincible", "cooldown", "sprint", "dashWait", "dashBuffer", "jumpBuffer", "chain", "castWait", "boost", "brace", "comboTimer", "lastMoveTimer", "hitstun", "down", "downResist"]) {
       this[key] = Math.max(0, this[key] - dt);
+    }
+    if (wasDown && !this.down) {
+      this.downDur = 0;
+      this.kneel = false;
+      this.events.push({ type: "wakeup", roll: false, heroId: this.heroId });
     }
     if (!this.comboTimer && !this.move) this.comboRoute = "";
 
-    const x = input.x || 0, z = input.z || 0, amount = Math.min(1, Math.hypot(x, z));
+    const locked = this.down > 0 || this.hitstun > 0;
+    const x = locked ? 0 : (input.x || 0), z = locked ? 0 : (input.z || 0), amount = Math.min(1, Math.hypot(x, z));
     const direction = amount ? Math.atan2(x, z) : this.facing;
-    const reverse = !this.y && this.running > .65 && !this.move && !this.sprint && Math.cos(direction - this.facing) < -.65;
-    this.aiming = !!input.aiming;
+    const reverse = !locked && !this.y && this.running > .65 && !this.move && !this.sprint && Math.cos(direction - this.facing) < -.65;
+    this.aiming = !locked && !!input.aiming;
 
     this.tryConsumeBuffer(input, amount, direction);
 
-    // Jump can cancel recovery or normal swings cleanly.
-    if (this.jumpBuffer > 0 && !this.y && !this.sprint && !this.move?.cost) {
+    // Jump can cancel recovery or normal swings cleanly (not while stunned or knocked down).
+    if (!locked && this.jumpBuffer > 0 && !this.y && !this.sprint && !this.move?.cost) {
       this.jumpBuffer = 0;
       this.vy = 8.7;
       this.events.push({ type: "jump" });
     }
 
     // Early move-cancel during attack follow-through for crisp responsiveness.
-    if (this.move && !this.move.cost && amount > .2 && this.move.age >= (this.move.moveCancelAt ?? this.move.duration)) {
+    if (!locked && this.move && !this.move.cost && amount > .2 && this.move.age >= (this.move.moveCancelAt ?? this.move.duration)) {
       this.move = null;
     }
-    if (!this.move && !this.sprint) {
+    if (!locked && !this.move && !this.sprint) {
       this.facing = input.aiming ? this.aim : direction;
     }
 
@@ -443,8 +489,12 @@ export class Battle {
     this.vy -= 24 * dt;
     this.y = Math.max(0, this.y + this.vy * dt);
     if (!this.y && (airborne || reverse)) {
-      this.brace = .14;
-      this.events.push({ type: "brake", landed: airborne, x: this.x, z: this.z });
+      if (this.down > 0 && airborne) {
+        this.events.push({ type: "slam", x: this.x, z: this.z, heroId: this.heroId });
+      } else {
+        this.brace = .14;
+        this.events.push({ type: "brake", landed: airborne, x: this.x, z: this.z });
+      }
     }
     if (!this.y) this.vy = 0;
 
@@ -482,17 +532,20 @@ export class Battle {
     const prevX = this.x, prevZ = this.z;
     this.x += Math.sin(angle) * speed * dt;
     this.z += Math.cos(angle) * speed * dt;
-    if (this.recoil) {
+    if (this.recoil > 0) {
       const step = Math.min(dt, this.recoil);
-      const push = .4 * ((this.recoil / .25) ** 2 - ((this.recoil - step) / .25) ** 2);
+      const dur = this.recoilDur || .25;
+      const dist = this.knockDist || .4;
+      const push = dist * ((this.recoil / dur) ** 2 - ((this.recoil - step) / dur) ** 2);
       this.x += Math.sin(this.away) * push;
       this.z += Math.cos(this.away) * push;
       this.recoil -= step;
     }
     confine(this, 14);
     const travel = Math.hypot(prevX - this.x, prevZ - this.z);
-    if (!this.sprint) this.stride += travel * 2.3;
-    this.running += (Math.min(1, travel / (dt * 5)) - this.running) * Math.min(1, dt * 19);
+    if (!this.sprint && !this.recoil && !this.down && !this.hitstun) this.stride += travel * 2.3;
+    const runTarget = (this.recoil || this.down || this.hitstun) ? 0 : Math.min(1, travel / (dt * 5));
+    this.running += (runTarget - this.running) * Math.min(1, dt * 19);
 
     this.updateShots(dt);
     if (this.echo) {
@@ -553,7 +606,7 @@ export class Battle {
         if (cast.remaining <= 0) {
           e.cast = null;
           e.impact = { ...cast, age: 0 };
-          const hit = inside(cast, this) && !this.invincible && this.y < .72;
+          const hit = this.hp > 0 && inside(cast, this) && !this.invincible && this.y < .72;
           if (e.heavy) {
             e.cycle++;
             e.exposed = true;
@@ -568,13 +621,76 @@ export class Battle {
             const damage = armored ? Math.round(raw * .65) : raw;
             this.hitsTaken++;
             this.hp = Math.max(0, this.hp - damage);
-            if (!armored) {
-              this.recoil = .25;
-              this.away = Math.atan2(this.x - cast.x, this.z - cast.z);
-              this.kneel = e.heavy;
+            const away = Math.atan2(this.x - cast.x, this.z - cast.z);
+            const heavyThreshold = e.heavy || damage >= 22 || damage >= this.maxHp * .25;
+            const knockdown = !armored && this.hp > 0 && heavyThreshold && this.downResist <= 0;
+            if (this.hp <= 0) {
+              this.move = null;
+              this.comboRoute = "";
+              this.comboTimer = 0;
+              this.attackQueue.length = 0;
+              this.sprint = 0;
+              this.away = away;
+              this.kneel = true;
+              this.down = 1.2;
+              this.downDur = 1.2;
+              this.hitstun = 0;
+              this.invincible = 1.5;
+              this.recoil = .42;
+              this.recoilDur = .42;
+              this.knockDist = e.heavy ? 3.8 : 2.6;
+              this.vy = 3.8;
+              this.freeze = Math.max(this.freeze, .10);
+              this.events.push({ type: "hurt", damage, armored, knockdown: true, fatal: true, heavy: e.heavy, heroId: this.heroId });
+            } else if (knockdown) {
+              const dur = e.heavy ? .82 : .70;
+              this.move = null;
+              this.comboRoute = "";
+              this.comboTimer = 0;
+              this.attackQueue.length = 0;
+              this.sprint = 0;
+              this.away = away;
+              this.kneel = true;
+              this.down = dur;
+              this.downDur = dur;
+              this.downResist = dur + 3.2;
+              this.hitstun = 0;
+              this.recoil = .34;
+              this.recoilDur = .34;
+              this.knockDist = e.heavy ? 2.8 : 2.2;
+              this.vy = e.heavy ? 4.0 : 3.4;
+              this.invincible = dur + .65;
+              this.castWait = Math.max(this.castWait, .55);
+              if (e.heavy) e.wait = Math.max(e.wait, dur + .65);
+              this.freeze = Math.max(this.freeze, .055);
+              this.knockdowns++;
+              this.events.push({ type: "hurt", damage, armored: false, knockdown: true, heavy: e.heavy, heroId: this.heroId });
+            } else if (!armored) {
+              const heavyStagger = heavyThreshold && this.downResist > 0;
+              if (this.move && !this.move.cost && (heavyStagger || this.move.arc !== -1)) this.move = null;
+              if (heavyStagger) { this.comboRoute = ""; this.comboTimer = 0; }
+              else if (this.comboRoute) this.comboTimer = Math.max(this.comboTimer, .55);
+              this.attackQueue.length = 0;
+              this.away = away;
+              this.kneel = false;
+              this.hitstun = heavyStagger ? .22 : .16;
+              this.recoil = heavyStagger ? .28 : .24;
+              this.recoilDur = this.recoil;
+              this.knockDist = heavyStagger ? 2.0 : 1.35;
+              this.invincible = heavyStagger ? 1.18 : .92;
+              if (e.heavy) e.wait = Math.max(e.wait, 1.45);
+              this.freeze = Math.max(this.freeze, .03);
+              this.events.push({ type: "hurt", damage, armored: false, knockdown: false, heavy: e.heavy, heroId: this.heroId });
+            } else {
+              if (e.heavy) {
+                this.away = away;
+                this.recoil = .18;
+                this.recoilDur = .18;
+                this.knockDist = .5;
+              }
+              this.invincible = .78;
+              this.events.push({ type: "hurt", damage, armored: true, knockdown: false, heavy: e.heavy, heroId: this.heroId });
             }
-            this.invincible = .78;
-            this.events.push({ type: "hurt", damage, armored, heroId: this.heroId });
           }
         }
       } else {
@@ -585,7 +701,7 @@ export class Battle {
         } else if (d > (e.heavy ? 9 : pattern.range) || (e.wait && d > 1.5)) {
           e.x += Math.sin(e.angle) * e.speed * dt;
           e.z += Math.cos(e.angle) * e.speed * dt;
-        } else if (!e.wait && (!this.castWait || (e.heavy && this.elapsed >= 4.15 && this.castWait < .32)) && casting < 3 && !(unseen && e.offscreen)) {
+        } else if (this.down <= .25 && !e.wait && (!this.castWait || (e.heavy && this.elapsed >= 4.15 && this.castWait < .32)) && casting < 3 && !(unseen && e.offscreen)) {
           e.vx = e.vz = 0;
           let kind = e.kind;
           if (e.heavy) {

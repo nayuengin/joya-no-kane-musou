@@ -544,7 +544,7 @@ export function pose(rig, b, dt, finale = 0, title = null) {
     }
   }
   const sameTime = !rewound && rig.lastT !== undefined && abs(t - rig.lastT) <= 1e-9 && abs(finale - (rig.lastF ?? 0)) <= 1e-9;
-  const sig = rig.lastSig ??= new Array(18);
+  const sig = rig.lastSig ??= new Array(21);
   const sigMatch = sameTime
     && sig[0] === b.x && sig[1] === b.y && sig[2] === b.z && sig[3] === b.facing
     && sig[4] === b.running && sig[5] === b.stride && sig[6] === b.dashWait
@@ -552,7 +552,8 @@ export function pose(rig, b, dt, finale = 0, title = null) {
     && sig[10] === b.away && sig[11] === b.vy && sig[12] === b.boost
     && sig[13] === motion && sig[14] === (motion ? motion.age : -1)
     && sig[15] === (motion?.contact ?? 0) && sig[16] === (title?.portrait ? 1 : 0)
-    && sig[17] === (title?.turn ?? -1);
+    && sig[17] === (title?.turn ?? -1)
+    && sig[18] === (b.down ?? 0) && sig[19] === (b.downDur ?? 0) && sig[20] === (b.hp <= 0 ? 1 : 0);
   if (sigMatch) return;
   sig[0] = b.x; sig[1] = b.y; sig[2] = b.z; sig[3] = b.facing;
   sig[4] = b.running; sig[5] = b.stride; sig[6] = b.dashWait;
@@ -561,6 +562,7 @@ export function pose(rig, b, dt, finale = 0, title = null) {
   sig[13] = motion; sig[14] = motion ? motion.age : -1;
   sig[15] = motion?.contact ?? 0; sig[16] = title?.portrait ? 1 : 0;
   sig[17] = title?.turn ?? -1;
+  sig[18] = b.down ?? 0; sig[19] = b.downDur ?? 0; sig[20] = b.hp <= 0 ? 1 : 0;
   const jumped = !rewound && rig.lastT !== undefined && (t - rig.lastT) > max(dt * 3.5, .10);
 
   // State weights: smooth onset/decay to prevent 1-frame snaps at jump, dash, recoil and attack boundaries.
@@ -583,8 +585,17 @@ export function pose(rig, b, dt, finale = 0, title = null) {
   const enterU = (style === "scoop" || (style === "left" && heroId !== "oni") || (heroId === "miko" && (style === "thrust" || motion?.name === "lllh"))) ? uLoad ** 1.65 : ease(uLoad, 0, 1);
   const amount = motion ? enterU * (1 - ease(p, .60, 1)) : 0;
   const charge = motion?.cost ? sin(PI * min(1, motion.age / motion.windup)) : 0;
-  const hurtU = b.recoil ? 1 - b.recoil / .25 : 0;
-  const hurt = b.recoil ? ease(hurtU, 0, .34) * (1 - ease(hurtU, .48, 1)) : 0, away = (b.away ?? 0) - root.rotation.y;
+  const recDur = b.recoilDur || .25;
+  const hurtU = b.recoil ? 1 - b.recoil / recDur : 0;
+  const rawHurt = b.recoil ? ease(hurtU, 0, .34) * (1 - ease(hurtU, .48, 1)) : 0;
+  const downElapsed = b.downDur ? max(0, b.downDur - (b.down ?? 0)) : 0;
+  const isDefeat = b.hp <= 0 && ((b.down ?? 0) > 0 || b.kneel);
+  const downW = isDefeat
+    ? ease(downElapsed, 0, .24)
+    : (b.down ?? 0) > 0 && (b.downDur ?? 0) > 0
+      ? ease(downElapsed, 0, .14) * (1 - ease(b.down, .32, 0))
+      : 0;
+  const hurt = max(rawHurt, downW), away = (b.away ?? 0) - root.rotation.y;
   const since = (b.hero?.dashWait ?? .78) - b.dashWait;
   const dash = ease(since, 0, .095) * (1 - ease(since, .165, .32)), brake = ease(since, .14, .21) * (1 - ease(since, .21, .37));
   const plant = motion?.step ? ease(abs(offset), 0, .1) : 1;
@@ -643,7 +654,7 @@ export function pose(rig, b, dt, finale = 0, title = null) {
     if (r === RUN.miko) m[AT.L + 2] += .2;
     blend(now, m, running);
   }
-  if (air) {
+  if (air && downW < .95) {
     const f = rig.fall ??= falls[heroId].slice();
     for (let n = 0; n < size; n++) f[n] = falls[heroId][n];
     // A long skirt hides small steps; a high knee would lift it off the legs.
@@ -651,7 +662,7 @@ export function pose(rig, b, dt, finale = 0, title = null) {
     plan2(f, "F", .12, .03 + .3 * tuck * free, (-.2 + .06 * tuck) * free, .2, .75 - .3 * tuck);
     plan2(f, "G", .12, .06 + .42 * tuck * free, .1 + .1 * tuck * free, .1, .35);
     f[AT.bend] += .28 * tuck;
-    blend(now, f, air);
+    blend(now, f, air * (1 - downW * (1 - ease(b.y, 0, .14))));
   }
   blend(now, dashes[heroId], dash);
   // Hero-weighted landing compression with delayed head settle.
@@ -660,8 +671,18 @@ export function pose(rig, b, dt, finale = 0, title = null) {
   now[AT.look] += .16 * braceLag;
   now[AT.hips + 2] -= .08 * brake; now[AT.turn] += .09 * brace;
   if (hurt) {
-    if (b.kneel) blend(now, knees[heroId], hurt);
-    else {
+    if (b.kneel || downW > 0) {
+      const kW = downW > 0 ? downW : hurt;
+      blend(now, knees[heroId], kW);
+      if (downW > 0) {
+        const launchW = ease(downElapsed, 0, .12) * (1 - ease(downElapsed, .24, .42));
+        const slamW = ease(downElapsed, .26, .36) * (1 - ease(downElapsed, .44, .58));
+        now[AT.bend] += .36 * launchW * cos(away) + .18 * slamW + (isDefeat ? .32 : .08) * downW;
+        now[AT.bend + 2] -= .28 * launchW * sin(away);
+        now[AT.look] += .18 * slamW + (isDefeat ? .36 : .12) * downW;
+        now[AT.hips + 1] -= .012 * slamW + (isDefeat ? .008 : 0) * downW;
+      }
+    } else {
       now[AT.bend] += .52 * hurt * cos(away); now[AT.bend + 2] -= .42 * hurt * sin(away); now[AT.look] += .26 * hurt * cos(away);
       now[AT.hips + 1] -= .10 * hurt; now[AT.hips + 2] += .08 * hurt * cos(away); now[AT.hips] += .08 * hurt * sin(away);
       // Keep feet separated on hit recoil so legs never stack on a single point.
@@ -851,7 +872,7 @@ export function pose(rig, b, dt, finale = 0, title = null) {
     const span = (a.thigh + a.shin) * .990, top = sqrt(max(.01, span * span - a1.x * a1.x - a1.z * a1.z));
     sink = max(sink, w * max(0, a1.y - top));
   }
-  hipsP.y -= sink;
+  hipsP.y = max(a.ankle + .08, hipsP.y - sink);
   hips.position.copy(hipsP);
   hips.quaternion.copy(hipsQ);
   const bx = g("bend"), by = g("bend", 1), bz = g("bend", 2);
@@ -1176,7 +1197,7 @@ export function pose(rig, b, dt, finale = 0, title = null) {
     }
   }
   drift(rig, { title, t: t + finale, running, air, dash, brake, amount, hurt, rest, spin: winK ? 0 : amount * (spin ? 1 : 0), k: winK, vy: b.vy, boost: b.boost, p, up: winK ? ease(finale, .2, .7) : 0, stride: b.stride, ult: motion?.name === "ult" ? amount : 0, swing: motion && !winK ? amount * (ease(offset, -arc, arc) * 2 - 1) : 0 });
-  rig.fitSleeves?.(b.kneel ? 0 : rest * (1 - winK));
+  rig.fitSleeves?.(b.kneel || downW > .05 ? 0 : rest * (1 - winK));
 }
 function plan2(p, name, ...values) { const at = AT[name]; for (let n = 0; n < values.length; n++) p[at + n] = values[n]; }
 
